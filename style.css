@@ -308,9 +308,13 @@ h2 {
   white-space: nowrap;
   font-size: 12px;
   padding: 3px;
-  color: #ffcb83;
+  color: #ffb25b;
+}
+#marks span:first-child {
+  color: #65ffff;
 }
 #marks span.locked {
+  color: #72ff81;
   transform: translate(-50%, calc(-100% - 22px));
 }
 #pad,

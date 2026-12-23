@@ -1,9 +1,9 @@
 import { effects } from "./effects.js";
 import * as T from "three";
-import "@fontsource/barlow/600.css";
-import "@fontsource/barlow/700.css";
-import "@fontsource/barlow-condensed/800-italic.css";
-import "@fontsource/barlow-condensed/700.css";
+import "@fontsource/barlow/latin-600.css";
+import "@fontsource/barlow/latin-700.css";
+import "@fontsource/barlow-condensed/latin-800-italic.css";
+import "@fontsource/barlow-condensed/latin-700.css";
 import "./style.css";
 import { jet, box, part } from "./jet";
 import { world, height, light } from "./world";
@@ -502,7 +502,12 @@ for (let i = -1; i <= 1; i++) {
     -0.438,
     -1.074,
   );
+  let lastValue, lastBars;
   displays.push((title, value, percent) => {
+    const bars = clamp(Math.ceil(percent * 20), 0, 20);
+    if (value === lastValue && bars === lastBars) return;
+    lastValue = value;
+    lastBars = bars;
     ctx.fillStyle = "#061e25";
     ctx.fillRect(0, 0, 256, 192);
     ctx.fillStyle = "#78f4c2";
@@ -512,12 +517,28 @@ for (let i = -1; i <= 1; i++) {
     ctx.font = "bold 58px monospace";
     ctx.fillText(value, 128, 111);
     for (let bar = 0; bar < 20; bar++) {
-      ctx.fillStyle = bar < percent * 20 ? "#61eabb" : "#1a4947";
+      ctx.fillStyle = bar < bars ? "#61eabb" : "#1a4947";
       ctx.fillRect(18 + bar * 11, 136, 8, 24);
     }
     map.needsUpdate = true;
   });
 }
+const statusPanel = $("#status");
+const guide = $("#guide");
+const warning = $("#warn");
+// Match the touch control breakpoint in style.css without forcing layout.
+const touchControls = matchMedia("(pointer: coarse), (max-width: 900px)");
+const statusRows = Array.from({ length: 3 }, () => {
+  const row = document.createTextNode("");
+  statusPanel.append(row, document.createElement("br"));
+  return row;
+});
+statusPanel.append("GUN ∞ · MSL ∞");
+
+function setText(node, text) {
+  if (node.textContent !== text) node.textContent = text;
+}
+
 const hudControls = document.querySelectorAll(
   "#status, #guide, #warn, #pad, #touch, aside, #marks span:first-child",
 );
@@ -549,15 +570,16 @@ function mark(el, pos, isBase, locked) {
   let q = pos.clone().project(camera),
     d = p.distanceTo(pos);
   let outside = q.z > 1 || Math.abs(q.x) > 0.92 || Math.abs(q.y) > 0.85;
-  el.hidden = isBase ? d < 260 : outside || d > 4700;
+  const hidden = isBase ? d < 260 : outside || d > 4700;
+  if (el.hidden !== hidden) el.hidden = hidden;
   if (el.hidden) return;
   let bearing = Math.atan2(pos.x - p.x, p.z - pos.z) + yaw;
   let angle = Math.atan2(Math.sin(bearing), Math.cos(bearing));
   el.style.left = (outside ? 50 + Math.sign(angle) * 39 : 50 + q.x * 50) + "%";
   el.style.top = (outside ? 48 : 50 - q.y * 50) + "%";
-  el.style.color = isBase ? "#65ffff" : locked ? "#72ff81" : "#ffb25b";
   el.classList.toggle("locked", !!locked);
-  el.textContent =
+  setText(
+    el,
     (outside
       ? angle > 0
         ? "SHIP ▶ "
@@ -568,7 +590,8 @@ function mark(el, pos, isBase, locked) {
           ? "LOCK "
           : "◇ ") +
     Math.round(d) +
-    "m";
+    "m",
+  );
 }
 function fly(dt) {
   let axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b));
@@ -680,23 +703,29 @@ function fly(dt) {
                 : t < expiry
                   ? notice
                   : "";
-  if (msg !== $("#warn").textContent) {
-    $("#warn").textContent = msg;
+  if (msg !== warning.textContent) {
+    warning.textContent = msg;
     if (msg && !auto) beep(800);
   }
-  $("#status").innerHTML =
-    `SPD ${Math.round(speed)} m/s · THR ${Math.round(throttle * 100)}%<br>ALT ${Math.round(p.y)} m · VS ${Math.round(dy)} m/s<br>FUEL ${Math.ceil(fuel)}% · HIT ${hits}/18<br>GUN ∞ · MSL ∞`;
-  $("#guide").textContent =
+  setText(
+    statusRows[0],
+    `SPD ${Math.round(speed)} m/s · THR ${Math.round(throttle * 100)}%`,
+  );
+  setText(statusRows[1], `ALT ${Math.round(p.y)} m · VS ${Math.round(dy)} m/s`);
+  setText(statusRows[2], `FUEL ${Math.ceil(fuel)}% · HIT ${hits}/18`);
+  setText(
+    guide,
     launch < 12
-      ? getComputedStyle(pad).display === "none"
+      ? !touchControls.matches
         ? "ARROWS Fly · W/S Throttle · R Roll · SPACE Gun · M Missile · C View"
         : "Stick to fly · Center targets for lock"
       : "HDG " +
-        (((Math.round((-yaw * 180) / Math.PI) % 360) + 360) % 360) +
-        "° · SHIP " +
-        Math.round(p.distanceTo(home)) +
-        " m · " +
-        (cockpit ? "COCKPIT" : "CHASE");
+          (((Math.round((-yaw * 180) / Math.PI) % 360) + 360) % 360) +
+          "° · SHIP " +
+          Math.round(p.distanceTo(home)) +
+          " m · " +
+          (cockpit ? "COCKPIT" : "CHASE"),
+  );
   keepTargetsClear(lock);
 }
 let last = performance.now();

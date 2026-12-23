@@ -38,24 +38,44 @@ export function world(scene) {
   scene.add(ship);
   box(ship, 0x333e49, 0, 5, 0, 66, 12, 370);
   box(ship, 0x545e68, 0, 11, 0, 76, 2, 390);
-  for (let s of [-1, 1]) {
-    box(ship, 0xeaece5, s * 17, 12.05, 0, 0.52, 0.1, 382);
-    for (let z = -190; z < 195; z += 10)
-      box(
-        ship,
-        new T.MeshBasicMaterial({ color: 0x60fff6 }),
-        s * 18,
-        12.18,
-        z,
-        0.48,
-        0.28,
-        0.8,
-      );
-    for (let z = -182; z < -156; z += 7)
-      box(ship, 0xffffff, s * 9, 12.05, z, 12, 0.1, 3);
+  // Keep the batches local to the deck so the entire ship can be culled.
+  function deckBoxes(size, material, positions) {
+    const mesh = new T.InstancedMesh(
+      new T.BoxGeometry(...size),
+      material,
+      positions.length,
+    );
+    const matrix = new T.Matrix4();
+    positions.forEach((position, i) => {
+      mesh.setMatrixAt(i, matrix.makeTranslation(...position));
+    });
+    mesh.computeBoundingSphere();
+    ship.add(mesh);
   }
-  for (let z = -180; z < 190; z += 15)
-    box(ship, 0xffbd30, 0, 12.06, z, 0.38, 0.12, 8);
+  const lights = [],
+    stripes = [],
+    dashes = [];
+  for (const side of [-1, 1]) {
+    box(ship, 0xeaece5, side * 17, 12.05, 0, 0.52, 0.1, 382);
+    for (let z = -190; z < 195; z += 10) lights.push([side * 18, 12.18, z]);
+    for (let z = -182; z < -156; z += 7) stripes.push([side * 9, 12.05, z]);
+  }
+  for (let z = -180; z < 190; z += 15) dashes.push([0, 12.06, z]);
+  deckBoxes(
+    [0.48, 0.28, 0.8],
+    new T.MeshBasicMaterial({ color: 0x60fff6 }),
+    lights,
+  );
+  deckBoxes(
+    [12, 0.1, 3],
+    new T.MeshStandardMaterial({ color: 0xffffff, flatShading: true }),
+    stripes,
+  );
+  deckBoxes(
+    [0.38, 0.12, 8],
+    new T.MeshStandardMaterial({ color: 0xffbd30, flatShading: true }),
+    dashes,
+  );
   box(ship, 0x83909c, 29, 21, 32, 14, 18, 44);
   box(ship, 0x263645, 29, 31, 32, 16, 3, 44);
   box(ship, 0x9caab5, 29, 34, 32, 17, 3, 46);
