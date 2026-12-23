@@ -91,30 +91,49 @@ function select(i) {
 }
 select(0);
 let aspect;
+const viewport = window.visualViewport;
 function resize() {
-  aspect = innerWidth / innerHeight;
-  renderer.setPixelRatio(
-    Math.min(
-      devicePixelRatio,
-      matchMedia("(pointer:coarse)").matches ? 1.25 : 1.6,
-      Math.sqrt(2350000 / (innerWidth * innerHeight)),
-    ),
+  // A phone can keep its old layout viewport during rotation or page zoom.
+  // Fit one game surface to the visible area, including its pan offset.
+  const scale = viewport?.scale || 1;
+  const width = Math.round((viewport?.width ?? innerWidth) * scale);
+  const height = Math.round((viewport?.height ?? innerHeight) * scale);
+  if (!width || !height) return;
+  const style = document.body.style;
+  style.left = (viewport?.offsetLeft ?? 0) + "px";
+  style.top = (viewport?.offsetTop ?? 0) + "px";
+  style.width = width + "px";
+  style.height = height + "px";
+  style.transform = scale === 1 ? "none" : `scale(${1 / scale})`;
+
+  const pixelRatio = Math.min(
+    devicePixelRatio,
+    matchMedia("(pointer:coarse)").matches ? 1.25 : 1.6,
+    Math.sqrt(2350000 / (width * height)),
   );
-  renderer.setSize(innerWidth, innerHeight);
-  for (let c of [show, camera]) {
-    c.aspect = aspect;
-    c.updateProjectionMatrix();
-  }
+  if (
+    aspect === width / height &&
+    renderer.domElement.width === Math.floor(width * pixelRatio) &&
+    renderer.domElement.height === Math.floor(height * pixelRatio)
+  ) return;
+  aspect = width / height;
+  renderer.setDrawingBufferSize(width, height, pixelRatio);
+  camera.aspect = aspect;
+  camera.updateProjectionMatrix();
   show.setViewOffset(
-    innerWidth,
-    innerHeight,
-    innerWidth * (aspect <= 1 ? 0 : -0.152),
-    innerHeight * (aspect <= 1 ? -0.024 : 0.054),
-    innerWidth,
-    innerHeight,
+    width,
+    height,
+    width * (aspect <= 1 ? 0 : -0.152),
+    height * (aspect <= 1 ? -0.024 : 0.054),
+    width,
+    height,
   );
+  if (paused) render();
 }
-onresize = resize;
+window.addEventListener("resize", resize);
+viewport?.addEventListener("resize", resize);
+viewport?.addEventListener("scroll", resize);
+document.addEventListener("fullscreenchange", resize);
 resize();
 let audio,
   engine,
@@ -248,11 +267,12 @@ pad.onpointerdown = (e) => {
 };
 pad.onpointermove = (e) => {
   if (!pad.hasPointerCapture(e.pointerId)) return;
-  let r = pad.getBoundingClientRect();
-  stickX = clamp((e.clientX - r.left - 63) / 45, -1, 1);
-  stickY = clamp((r.top + 63 - e.clientY) / 45, -1, 1);
+  const r = pad.getBoundingClientRect();
+  stickX = clamp(((e.clientX - r.left) / r.width - 0.5) * 2.8, -1, 1);
+  stickY = clamp((0.5 - (e.clientY - r.top) / r.height) * 2.8, -1, 1);
+  const travel = (pad.clientWidth - pad.firstChild.offsetWidth) / 2;
   pad.firstChild.style.transform =
-    "translate(" + stickX * 40 + "px," + -stickY * 40 + "px)";
+    "translate(" + stickX * travel + "px," + -stickY * travel + "px)";
 };
 pad.onlostpointercapture = () => {
   stickX = stickY = 0;
@@ -498,6 +518,33 @@ for (let i = -1; i <= 1; i++) {
     map.needsUpdate = true;
   });
 }
+const hudControls = document.querySelectorAll(
+  "#status, #guide, #warn, #pad, #touch, aside, #marks span:first-child",
+);
+function keepTargetsClear(lock) {
+  // Measure once, then give the locked and nearest targets first choice of space.
+  const occupied = Array.from(hudControls, (element) => element.getBoundingClientRect());
+  const labels = targets
+    .filter(({ el }) => !el.hidden)
+    .map((target) => ({
+      el: target.el,
+      box: target.el.getBoundingClientRect(),
+      priority: target === lock ? 0 : p.distanceToSquared(target.g.position),
+    }))
+    .sort((a, b) => a.priority - b.priority);
+  for (const { el, box } of labels) {
+    const covered = occupied.some(
+      (control) =>
+        control.width > 0 &&
+        box.left < control.right &&
+        box.right > control.left &&
+        box.top < control.bottom &&
+        box.bottom > control.top,
+    );
+    el.style.visibility = covered ? "hidden" : "";
+    if (!covered) occupied.push(box);
+  }
+}
 function mark(el, pos, isBase, locked) {
   let q = pos.clone().project(camera),
     d = p.distanceTo(pos);
@@ -509,6 +556,7 @@ function mark(el, pos, isBase, locked) {
   el.style.left = (outside ? 50 + Math.sign(angle) * 39 : 50 + q.x * 50) + "%";
   el.style.top = (outside ? 48 : 50 - q.y * 50) + "%";
   el.style.color = isBase ? "#65ffff" : locked ? "#72ff81" : "#ffb25b";
+  el.classList.toggle("locked", !!locked);
   el.textContent =
     (outside
       ? angle > 0
@@ -649,6 +697,7 @@ function fly(dt) {
         Math.round(p.distanceTo(home)) +
         " m · " +
         (cockpit ? "COCKPIT" : "CHASE");
+  keepTargetsClear(lock);
 }
 let last = performance.now();
 function frame(now) {
@@ -683,6 +732,9 @@ function frame(now) {
       0.08 * Math.sin(t * 0.57),
     );
   }
+  render();
+}
+function render() {
   env(camera, t);
   renderer.clear();
   renderer.render(scene, camera);

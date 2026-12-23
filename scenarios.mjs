@@ -8,6 +8,7 @@ try {
   const p = await b.newPage({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
+    isMobile: true,
   });
   p.on("pageerror", console.log);
   await p.route("**/main.js*", async (route) => {
@@ -44,8 +45,47 @@ try {
   };
   await shot("fixedmobile");
   await p.tap("#go");
+  const checkViewport = async () => {
+    await p.waitForFunction(() => {
+      const { width, height, offsetLeft, offsetTop } = visualViewport;
+      const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+      const cross = rect("#cross");
+      const fillsScreen = (box) =>
+        Math.abs(box.left - offsetLeft) < 1 &&
+        Math.abs(box.top - offsetTop) < 1 &&
+        Math.abs(box.width - width) < 1 &&
+        Math.abs(box.height - height) < 1;
+      return (
+        fillsScreen(rect("canvas")) &&
+        fillsScreen(rect("#hud")) &&
+        Math.abs(cross.left + cross.width / 2 - offsetLeft - width / 2) < 1 &&
+        Math.abs(cross.top + cross.height / 2 - offsetTop - height / 2) < 1
+      );
+    });
+  };
+  await checkViewport();
+  // Simulate a browser that keeps a zoomed visual viewport after rotation.
+  const session = await p.context().newCDPSession(p);
+  const initialViewport = await p.evaluate(() => {
+    const meta = document.querySelector("meta[name=viewport]");
+    const initial = meta.content;
+    meta.content = "width=device-width,initial-scale=1";
+    return initial;
+  });
+  await p.setViewportSize({ width: 844, height: 390 });
+  await checkViewport();
   await p.tap("#cam");
+  await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1.75 });
+  await p.waitForFunction(() => visualViewport.scale > 1.7, null, { timeout: 5000 });
+  await checkViewport();
+  await session.send("Emulation.setPageScaleFactor", { pageScaleFactor: 1 });
+  await p.evaluate((content) => {
+    document.querySelector("meta[name=viewport]").content = content;
+  }, initialViewport);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await checkViewport();
   await p.setViewportSize({ width: 980, height: 580 });
+  await checkViewport();
   await shot("fixedpit");
   await p.evaluate(() => window.testTarget());
   await p.keyboard.down("m");
