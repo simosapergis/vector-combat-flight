@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
+    />
+    <link rel="icon" href="data:," />
+    <title>Vector Combat Flight</title>
+  </head>
+  <body>
+    <canvas></canvas>
+    <div id="menu">
+      <header>
+        <svg width="51" height="38" viewBox="0 0 54 38">
+          <path fill="#ff6329" d="M0 4h12l15 23L42 4h12L27 38z" />
+          <path fill="white" d="M18 4h18l-9 14z" /></svg
+        ><span class="brand-main">VECTOR</span><span class="brand-sub">COMBAT FLIGHT</span>
+      </header>
+      <section>
+        <label>SELECT AIRCRAFT</label>
+        <h1></h1>
+        <div id="role"></div>
+        <article></article>
+      </section>
+      <footer>
+        <div class="strip">
+          <span><i></i> PRACTICE MODE</span><span>01 / 03</span>
+        </div>
+        <nav></nav>
+      </footer>
+    </div>
+    <div id="hud" hidden>
+      <div id="status"></div>
+      <div id="marks"></div>
+      <div id="cross">+</div>
+      <div id="warn"></div>
+      <div id="guide"></div>
+      <div id="pad"><div></div></div>
+      <div id="touch">
+        <button data-key="KeyW">THR +</button
+        ><button data-key="KeyS">THR -</button
+        ><button data-key="KeyR">ROLL</button
+        ><button data-key="KeyM">MSL</button
+        ><button data-key="Space">GUN</button>
+      </div>
+    </div>
+    <aside>
+      <button id="cam" hidden title="Switch view">VIEW</button
+      ><button id="help" title="Controls">?</button
+      ><button id="sound" title="Toggle sound"></button
+      ><button id="full" title="Fullscreen">
+        <svg viewBox="0 0 24 24">
+          <path d="M3 9V3H9M15 3H21V9M21 15V21H15M9 21H3V15" />
+        </svg>
+      </button>
+    </aside>
+    <dialog></dialog>
+    <script type="module" src="/main.js"></script>
+  </body>
+</html>

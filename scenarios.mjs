@@ -1,0 +1,78 @@
+import { chromium } from "playwright";
+import assert from "node:assert/strict";
+const b = await chromium.launch({
+  channel: "chrome",
+  args: ["--enable-unsafe-swiftshader"],
+});
+try {
+  const p = await b.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  p.on("pageerror", console.log);
+  await p.route("**/main.js*", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({
+      response: res,
+      body:
+        (await res.text()) +
+        `
+ window.missileActive=()=>shots.some(o=>o.big)
+ window.stressWeapons=()=>{
+   const original=shoot
+   const counts={gun:0,missile:0}
+   shoot=(big,lock)=>{counts[big?'missile':'gun']++;original(big,lock)}
+   keys.add('Space');keys.add('KeyM')
+   try{
+    for(let i=0;i<2700;i++){
+      weapons(1/60)
+      if(shots.some(o=>o.big&&o.age<.14&&o.rack.visible)) throw Error('Mount reloaded during release')
+    }
+    return {...counts,active:shots.length}
+   } finally {shoot=original;clear();resetWeapons()}
+ }
+ window.testApproach=(fast)=>{launch=60;fuel=12;speed=fast?149:78;throttle=speed/speeds[k];p.set(0,34,1000);pitch=0}
+ window.touchdown=()=>{p.set(0,14.4,140);pitch=-.05}
+ window.testTarget=()=>{speed=170;throttle=.55;launch=8;p.set(0,180,-800);yaw=pitch=0;targets[0].g.position.set(0,180,-1400)}
+ `,
+    });
+  });
+  await p.goto(process.env.GAME_URL);
+  const shot = async (n) => {
+    await p.waitForTimeout(500);
+    await p.screenshot({ path: "/tmp/" + n + ".jpg" });
+  };
+  await shot("fixedmobile");
+  await p.tap("#go");
+  await p.tap("#cam");
+  await p.setViewportSize({ width: 980, height: 580 });
+  await shot("fixedpit");
+  await p.evaluate(() => window.testTarget());
+  await p.keyboard.down("m");
+  await p.waitForFunction(() => window.missileActive());
+  await p.keyboard.up("m");
+  await p.waitForFunction(
+    () => document.querySelector("#status").textContent.includes("HIT 1/18"),
+    null,
+    { timeout: 6000 },
+  );
+  const counts = await p.evaluate(() => window.stressWeapons());
+  console.log("Sustained fire", counts);
+  assert(counts.gun > 500 && counts.missile > 4 && counts.active < 40);
+  for (const fast of [true, false]) {
+    await p.evaluate((f) => window.testApproach(f), fast);
+    await p.waitForTimeout(300);
+    assert.match(await p.textContent("#warn"), /LOW FUEL/);
+    await p.evaluate(() => window.touchdown());
+    await p.waitForSelector("dialog[open]", { timeout: 5000 });
+    console.log(await p.textContent("dialog"));
+    assert(
+      (await p.textContent("dialog")).includes(
+        fast ? "Aircraft lost" : "Landing complete",
+      ),
+    );
+    await p.tap("dialog button:first-of-type");
+  }
+} finally {
+  await b.close();
+}

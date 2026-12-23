@@ -1,0 +1,694 @@
+import { effects } from "./effects.js";
+import * as T from "three";
+import "@fontsource/barlow/600.css";
+import "@fontsource/barlow/700.css";
+import "@fontsource/barlow-condensed/800-italic.css";
+import "@fontsource/barlow-condensed/700.css";
+import "./style.css";
+import { jet, box, part } from "./jet";
+import { world, height, light } from "./world";
+
+const $ = (q) => document.querySelector(q),
+  V = T.Vector3,
+  clamp = T.MathUtils.clamp;
+const renderer = new T.WebGLRenderer({
+  canvas: $("canvas"),
+  antialias: true,
+  alpha: false,
+});
+renderer.autoClear = false;
+const scene = new T.Scene(),
+  preview = new T.Scene(),
+  camera = new T.PerspectiveCamera(60, 1, 0.2, 21000),
+  show = new T.PerspectiveCamera(32, 1, 0.1, 200);
+const env = world(scene);
+light(preview);
+const rim = new T.DirectionalLight(0xfff4dd, 1.35);
+rim.position.set(1, 3, -4);
+preview.add(rim);
+const planes = [0, 1, 2].map(jet);
+const names = ["F-35", "Rafale", "Mirage 2000"],
+  roles = [
+    "Stealth multirole",
+    "Twin-engine multirole",
+    "Delta-wing interceptor",
+  ],
+  speeds = [310, 345, 380],
+  turns = [0.61, 0.72, 0.56];
+const shapes = [
+  "M50 1L58 23 64 28 65 36 94 58 94 69 65 64 64 75 78 87 78 95 56 90 55 95 45 95 44 90 22 95 22 87 36 75 35 64 6 69 6 58 35 36 36 28 42 23Z",
+  "M50 1L56 25 72 35 73 39 61 38 62 45 95 78 95 84 61 80 59 92 41 92 39 80 5 84 5 78 38 45 39 38 27 39 28 35 44 25Z",
+  "M50 1L56 28 61 34 94 80 94 86 57 81 56 92 44 92 43 81 6 86 6 80 39 34 44 28Z",
+];
+$("nav").innerHTML =
+  names
+    .map(
+      (n, i) =>
+        `<button><svg viewBox="0 0 100 100"><path d="${shapes[i]}"/></svg>${n}</button>`,
+    )
+    .join("") +
+  '<button id="go">Take off <svg viewBox="0 0 24 24"><path d="M4 4L12 12 4 20M12 4L20 12 12 20"/></svg></button>';
+let k = 0,
+  plane,
+  playing = false,
+  paused = false,
+  cockpit = false,
+  p = new V(),
+  yaw,
+  pitch,
+  bank,
+  roll,
+  speed,
+  throttle,
+  fuel,
+  rail,
+  hits,
+  launch,
+  gunTimer,
+  missileTimer,
+  notice = "",
+  expiry = 0,
+  t = 0;
+function select(i) {
+  plane?.removeFromParent();
+  k = i;
+  plane = planes[i];
+  preview.add(plane);
+  plane.position.setScalar(0);
+  plane.rotation.set(0, 0, 0);
+  plane.visible = true;
+  plane.userData.nozzles.forEach((n) => (n.visible = false));
+  $("h1").textContent = names[i].toUpperCase();
+  $("h1").style.fontSize = i === 2 ? "min(11vw,8vh)" : "";
+  $("#role").textContent = roles[i].toUpperCase() + " FIGHTER";
+  $("article").innerHTML =
+    `<div><small>MAX SPEED</small>${speeds[i]} m/s</div><div><small>GUN</small>∞</div><div><small>MISSILES</small>∞</div>`;
+  $(".strip span:last-child").textContent = "0" + (i + 1) + " / 03";
+  names.forEach((_, j) => {
+    $("nav").children[j].classList.toggle("selected", j === i);
+    $("nav").children[j].onclick = () => select(j);
+  });
+}
+select(0);
+let aspect;
+function resize() {
+  aspect = innerWidth / innerHeight;
+  renderer.setPixelRatio(
+    Math.min(
+      devicePixelRatio,
+      matchMedia("(pointer:coarse)").matches ? 1.25 : 1.6,
+      Math.sqrt(2350000 / (innerWidth * innerHeight)),
+    ),
+  );
+  renderer.setSize(innerWidth, innerHeight);
+  for (let c of [show, camera]) {
+    c.aspect = aspect;
+    c.updateProjectionMatrix();
+  }
+  show.setViewOffset(
+    innerWidth,
+    innerHeight,
+    innerWidth * (aspect <= 1 ? 0 : -0.152),
+    innerHeight * (aspect <= 1 ? -0.024 : 0.054),
+    innerWidth,
+    innerHeight,
+  );
+}
+onresize = resize;
+resize();
+let audio,
+  engine,
+  volume,
+  muted = true;
+function sound() {
+  if (!audio) {
+    audio = new AudioContext();
+    engine = audio.createOscillator();
+    volume = audio.createGain();
+    engine.type = "triangle";
+    engine.connect(volume).connect(audio.destination);
+    volume.gain.value = 0;
+    engine.start();
+  }
+  audio.resume();
+}
+function beep(f, d = 0.12, type = "square") {
+  if (muted || !audio) return;
+  let a = audio.createOscillator(),
+    b = audio.createGain();
+  a.type = type;
+  a.frequency.value = f;
+  a.frequency.exponentialRampToValueAtTime(f * 0.45, audio.currentTime + d);
+  b.gain.value = 0.075;
+  b.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + d);
+  a.connect(b).connect(audio.destination);
+  a.start();
+  a.stop(audio.currentTime + d);
+}
+function icon() {
+  $("#sound").innerHTML =
+    '<svg viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3Z ' +
+    (muted ? "M16 9L22 15M22 9L16 15" : "M16 7Q21 12 16 17M19 4Q27 12 19 20") +
+    '"/></svg>';
+}
+icon();
+$("#sound").onclick = () => {
+  sound();
+  muted = !muted;
+  icon();
+  beep(600);
+};
+$("#full").onclick = () =>
+  document.fullscreenElement
+    ? document.exitFullscreen()
+    : document.documentElement.requestFullscreen?.();
+if (!document.fullscreenEnabled) $("#full").hidden = true;
+const keys = new Set(),
+  dialog = $("dialog");
+let stickX = 0,
+  stickY = 0;
+function clear() {
+  keys.clear();
+  stickX = stickY = 0;
+  $("#pad div").style.transform = "none";
+}
+function modal(title, msg, end = false) {
+  paused = true;
+  clear();
+  dialog.innerHTML =
+    "<h2>" +
+    title +
+    "</h2>" +
+    msg +
+    "<button>" +
+    (end ? "Fly again" : playing ? "Resume" : "Got it") +
+    "</button>" +
+    (playing ? "<button>Aircraft selection</button>" : "");
+  dialog.showModal();
+  $("dialog button").onclick = () => {
+    dialog.close();
+    paused = false;
+    if (end) start();
+  };
+  if (playing)
+    $("dialog button:last-child").onclick = () => {
+      dialog.close();
+      resetWeapons();
+      playing = paused = false;
+      ui();
+      select(k);
+    };
+}
+dialog.oncancel = (e) => {
+  e.preventDefault();
+  if (!dialog.querySelector("button").textContent.includes("again"))
+    $("dialog button").click();
+};
+$("#help").onclick = () =>
+  modal(
+    "Flight controls",
+    `<p>← → or A D · Bank and turn<br>↑ ↓ · Nose up / down<br>W S · Increase / decrease throttle<br>R · 360° roll &nbsp; C · Change view<br>Space · Gun &nbsp; M · Missile &nbsp; Esc · Pause</p>
+<p>On touchscreens steer with the left stick. Push up to climb. Hold GUN to fire. Center an orange target until it turns green for weapon assist.</p>
+<p>Launch is automatic. Follow the cyan ship marker home. Approach along the deck from either end. Set throttle to 25%, descend gently and level the wings. Touch down below 95 m/s with descent under 10 m/s.</p>`,
+  );
+$("#cam").onclick = () => (cockpit = !cockpit);
+function press(code) {
+  if (!playing || paused) return;
+  keys.add(code);
+  if (code === "KeyC") cockpit = !cockpit;
+  if (code === "KeyR" && launch >= 3 && !roll) roll = 0.001;
+  if (code === "Escape") $("#help").click();
+}
+onkeydown = (e) => {
+  if (playing && !paused) {
+    e.preventDefault();
+    if (!e.repeat) press(e.code);
+  }
+};
+onkeyup = (e) => keys.delete(e.code);
+onblur = () => {
+  clear();
+  if (playing && !paused) $("#help").click();
+};
+for (let b of document.querySelectorAll("[data-key]")) {
+  b.onpointerdown = (e) => {
+    b.setPointerCapture(e.pointerId);
+    press(b.dataset.key);
+    b.classList.add("active");
+  };
+  b.onlostpointercapture = () => {
+    keys.delete(b.dataset.key);
+    b.classList.remove("active");
+  };
+}
+const pad = $("#pad");
+pad.onpointerdown = (e) => {
+  pad.setPointerCapture(e.pointerId);
+  pad.onpointermove(e);
+};
+pad.onpointermove = (e) => {
+  if (!pad.hasPointerCapture(e.pointerId)) return;
+  let r = pad.getBoundingClientRect();
+  stickX = clamp((e.clientX - r.left - 63) / 45, -1, 1);
+  stickY = clamp((r.top + 63 - e.clientY) / 45, -1, 1);
+  pad.firstChild.style.transform =
+    "translate(" + stickX * 40 + "px," + -stickY * 40 + "px)";
+};
+pad.onlostpointercapture = () => {
+  stickX = stickY = 0;
+  pad.firstChild.style.transform = "none";
+};
+const targets = [],
+  shots = [],
+  home = new V(0, 14, 0),
+  forward = new V(),
+  up = new V(0, 1, 0);
+function marker() {
+  let el = document.createElement("span");
+  $("#marks").append(el);
+  return el;
+}
+const base = marker();
+for (let i = 0; i < 18; i++) {
+  let g = new T.Group();
+  scene.add(g);
+  box(g, 0x443832, 0, -12, 0, 35, 48, 35);
+  box(g, 0xff5315, 0, 14, 0, 37, 8, 37);
+  box(g, 0xffffff, 0, 19, 0, 24, 3, 24);
+  box(g, 0xff3913, 0, 21, 0, 14, 2, 14);
+  targets.push({ g, el: marker() });
+}
+function ui() {
+  $("#menu").hidden = playing;
+  $("#hud").hidden = $("#cam").hidden = !playing;
+}
+function start() {
+  clear();
+  playing = true;
+  cockpit = false;
+  ui();
+  scene.add(plane);
+  p.set(0, 14, 155);
+  yaw =
+    pitch =
+    bank =
+    roll =
+    speed =
+    hits =
+    launch =
+    gunTimer =
+    missileTimer =
+    expiry =
+      0;
+  throttle = 0.56;
+  fuel = 100;
+  resetWeapons();
+  targets.forEach(({ g, el }, i) => {
+    let x, z, h;
+    do {
+      x = (i % 2 ? 1 : -1) * (960 + Math.random() * 1100);
+      z = -5400 + Math.floor(i / 2) * 1260 + Math.random() * 650;
+      h = height(x, z);
+    } while (h < 35 || h > 510);
+    g.position.set(x, h + 7, z);
+    g.visible = true;
+    el.hidden = false;
+  });
+}
+$("#go").onclick = start;
+function report(msg) {
+  notice = msg;
+  expiry = t + 1.6;
+}
+function finish(msg, ok = false) {
+  beep(ok ? 760 : 100, 0.7);
+  modal(
+    ok ? "Landing complete" : "Aircraft lost",
+    "<p>" + msg + "</p><p>Targets destroyed " + hits + " / 18</p>",
+    true,
+  );
+}
+const fx = effects(scene);
+const dotGeo = new T.SphereGeometry(1, 8, 6),
+  tracer = new T.MeshBasicMaterial({ color: 0xfff893 });
+const axisZ = new V(0, 0, -1),
+  aim = new V();
+function resetWeapons() {
+  for (const o of shots) o.mesh.removeFromParent();
+  shots.length = 0;
+  rail = 0;
+  fx.clear();
+  for (const rack of plane.userData.racks) rack.visible = true;
+}
+function shoot(big, lock) {
+  const dir = forward.clone();
+  let mesh,
+    side = 0,
+    rack;
+  if (big) {
+    rack = plane.userData.racks[[1, 3, 0, 2][rail++ % 4]];
+    mesh = rack.clone();
+    scene.add(mesh);
+    mesh.position.applyQuaternion(plane.quaternion).add(p);
+    mesh.quaternion.copy(plane.quaternion);
+    rack.visible = false;
+    side = Math.sign(rack.position.x);
+  } else {
+    mesh = part(scene, dotGeo, tracer);
+    mesh.position.copy(p).addScaledVector(dir, 10);
+    mesh.position.y -= 1;
+    if (lock) dir.subVectors(lock.g.position, mesh.position).normalize();
+    mesh.scale.set(0.42, 0.42, 6);
+    mesh.lookAt(aim.copy(mesh.position).add(dir));
+  }
+  shots.push({
+    mesh,
+    dir,
+    big,
+    lock,
+    rack,
+    age: 0,
+    speed: big ? speed + 8 : 980,
+    release: new V(side * 5, -6, 0).applyQuaternion(plane.quaternion),
+  });
+  beep(big ? 330 : 110, big ? 0.5 : 0.08, "sawtooth");
+}
+function advance(o, dt) {
+  const { mesh, dir, lock } = o;
+  o.age += dt;
+  if (o.big) {
+    if (o.age < 0.14) {
+      mesh.position.addScaledVector(o.release, dt);
+    } else {
+      if (o.age - dt < 0.14) o.rack.visible = true;
+      if (lock?.g.visible)
+        dir.subVectors(lock.g.position, mesh.position).normalize();
+      mesh.quaternion.setFromUnitVectors(axisZ, dir);
+      o.speed = Math.min(630, o.speed + dt * 1280);
+    }
+  }
+  const distance = o.speed * dt;
+  mesh.position.addScaledVector(dir, distance);
+  if (o.big && o.age >= 0.14)
+    fx.exhaust(mesh.position, dir, distance, o.age < 0.24);
+}
+function weapons(dt) {
+  let lock = null,
+    best = 0.982;
+  for (let a of targets)
+    if (a.g.visible) {
+      let d = a.g.position.clone().sub(p),
+        s = d.normalize().dot(forward);
+      if (s > best && p.distanceTo(a.g.position) < 3400) {
+        best = s;
+        lock = a;
+      }
+    }
+  gunTimer -= dt;
+  missileTimer -= dt;
+  if (keys.has("Space") && gunTimer <= 0) {
+    gunTimer = 0.075;
+    shoot(false, lock && p.distanceTo(lock.g.position) < 1450 ? lock : null);
+  }
+  if (keys.has("KeyM") && missileTimer <= 0) {
+    missileTimer = 0.75;
+    shoot(true, lock);
+  }
+  for (let i = shots.length - 1; i >= 0; i--) {
+    let o = shots[i],
+      m = o.mesh;
+    advance(o, dt);
+    let hit = false;
+    for (const a of targets) {
+      if (
+        !a.g.visible ||
+        m.position.distanceTo(a.g.position) >= (o.big ? 55 : 32)
+      )
+        continue;
+      a.g.visible = false;
+      a.el.hidden = true;
+      hits++;
+      report("TARGET DESTROYED");
+      beep(68, 0.42);
+      fx.blast(a.g.position, o.big ? 1 : 0.72);
+      hit = true;
+      break;
+    }
+    const ground = height(m.position.x, m.position.z);
+    if (!hit && m.position.y <= ground) {
+      m.position.y = ground;
+      fx.blast(m.position, o.big ? 0.6 : 0.085, ground === 0);
+      hit = true;
+    }
+    if (hit || o.age >= (o.big ? 6 : 1.55)) {
+      if (o.rack && o.age < 0.14) o.rack.visible = true;
+      m.removeFromParent();
+      shots.splice(i, 1);
+    }
+  }
+  fx.update(dt, camera);
+  return lock;
+}
+scene.add(camera);
+const pit = new T.Group();
+camera.add(pit);
+part(
+  pit,
+  new T.TorusGeometry(0.92, 0.048, 8, 64, Math.PI),
+  0x212933,
+  0,
+  -0.31,
+  -1.16,
+);
+box(pit, 0x151e25, 0, -0.77, -1.25, 3, 0.8, 0.26);
+for (const side of [-1, 1]) {
+  box(pit, 0x212933, side * 0.92, -0.38, -1.16, 0.09, 0.16, 0.09);
+  box(pit, 0x212933, side * 0.67, -0.49, -1.09, 0.45, 0.26, 0.12);
+}
+const displays = [];
+box(pit, 0x28333b, 0, -0.56, -1.18, 0.88, 0.48, 0.19);
+for (let i = -1; i <= 1; i++) {
+  const panel = document.createElement("canvas");
+  panel.width = 256;
+  panel.height = 192;
+  const ctx = panel.getContext("2d");
+  const map = new T.CanvasTexture(panel);
+  map.colorSpace = T.SRGBColorSpace;
+  part(
+    pit,
+    new T.PlaneGeometry(0.255, 0.19),
+    new T.MeshBasicMaterial({ map }),
+    i * 0.29,
+    -0.438,
+    -1.074,
+  );
+  displays.push((title, value, percent) => {
+    ctx.fillStyle = "#061e25";
+    ctx.fillRect(0, 0, 256, 192);
+    ctx.fillStyle = "#78f4c2";
+    ctx.textAlign = "center";
+    ctx.font = "bold 30px monospace";
+    ctx.fillText(title, 128, 40);
+    ctx.font = "bold 58px monospace";
+    ctx.fillText(value, 128, 111);
+    for (let bar = 0; bar < 20; bar++) {
+      ctx.fillStyle = bar < percent * 20 ? "#61eabb" : "#1a4947";
+      ctx.fillRect(18 + bar * 11, 136, 8, 24);
+    }
+    map.needsUpdate = true;
+  });
+}
+function mark(el, pos, isBase, locked) {
+  let q = pos.clone().project(camera),
+    d = p.distanceTo(pos);
+  let outside = q.z > 1 || Math.abs(q.x) > 0.92 || Math.abs(q.y) > 0.85;
+  el.hidden = isBase ? d < 260 : outside || d > 4700;
+  if (el.hidden) return;
+  let bearing = Math.atan2(pos.x - p.x, p.z - pos.z) + yaw;
+  let angle = Math.atan2(Math.sin(bearing), Math.cos(bearing));
+  el.style.left = (outside ? 50 + Math.sign(angle) * 39 : 50 + q.x * 50) + "%";
+  el.style.top = (outside ? 48 : 50 - q.y * 50) + "%";
+  el.style.color = isBase ? "#65ffff" : locked ? "#72ff81" : "#ffb25b";
+  el.textContent =
+    (outside
+      ? angle > 0
+        ? "SHIP ▶ "
+        : "◀ SHIP "
+      : isBase
+        ? "⚓ "
+        : locked
+          ? "LOCK "
+          : "◇ ") +
+    Math.round(d) +
+    "m";
+}
+function fly(dt) {
+  let axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b));
+  launch += dt;
+  let auto = launch < 3;
+  if (auto) {
+    speed = launch * 55;
+    pitch = Math.max(0, launch - 2) * 0.24;
+  } else {
+    throttle = clamp(throttle + axis("KeyW", "KeyS") * dt * 0.29, 0, 1);
+    speed = T.MathUtils.damp(
+      speed,
+      fuel ? Math.max(42, speeds[k] * throttle) : 0,
+      0.56,
+      dt,
+    );
+    let steer = clamp(
+      axis("ArrowRight", "ArrowLeft") + axis("KeyD", "KeyA") + stickX,
+      -1,
+      1,
+    );
+    bank = T.MathUtils.damp(bank, -steer * 1.14, 4, dt);
+    yaw += Math.sin(bank) * turns[k] * dt;
+    let pull = clamp(axis("ArrowUp", "ArrowDown") + stickY, -1, 1);
+    pitch = clamp(pitch + pull * dt * 0.67, -1.22, 1.22);
+    if (!pull) pitch = T.MathUtils.damp(pitch, 0, 1.65, dt);
+    if (roll) {
+      roll += dt * 4.5;
+      if (roll >= Math.PI * 2) roll = 0;
+    }
+  }
+  fuel = Math.max(0, fuel - dt * (0.13 + 0.34 * throttle));
+  plane.rotation.set(pitch, yaw, bank - roll, "YXZ");
+  forward.set(0, 0, -1).applyQuaternion(plane.quaternion);
+  let sink = auto ? 0 : Math.max(0, 61 - speed) * 1.25;
+  p.addScaledVector(forward, dt * speed);
+  if (!auto) p.y -= sink * dt;
+  plane.position.copy(p);
+  let deck = Math.abs(p.x) < 38 && Math.abs(p.z) < 195,
+    ground = height(p.x, p.z);
+  for (const nozzle of plane.userData.nozzles) {
+    nozzle.visible = fuel > 0;
+    nozzle.material.uniforms.power.value = throttle;
+    nozzle.material.uniforms.time.value = t + nozzle.position.x;
+  }
+  let dy = speed * forward.y - sink;
+  if (!auto && deck && p.y <= 14) {
+    if (p.y < 12) return finish("Ship impact");
+    let safe =
+      Math.abs(p.x) < 18 &&
+      Math.abs(Math.sin(yaw)) < 0.32 &&
+      Math.abs(bank) < 0.27 &&
+      !roll &&
+      speed <= 95 &&
+      dy >= -10;
+    return finish(
+      safe ? "Safe touchdown." : "Hard or misaligned deck landing.",
+      safe,
+    );
+  }
+  if (p.y <= ground + 2)
+    return finish(ground ? "Terrain impact" : "Water impact");
+  if (deck && p.x > 19 && p.z > 7 && p.z < 57 && p.y < 37)
+    return finish("Tower impact");
+  let range = Math.max(Math.abs(p.x), Math.abs(p.z), p.y);
+  if (range > 9200) return finish("Left the training range.");
+  plane.visible = !cockpit;
+  pit.visible = cockpit;
+  camera.quaternion.copy(plane.quaternion);
+  camera.position.copy(p);
+  if (cockpit)
+    camera.position.addScaledVector(forward, 4).addScaledVector(up, 1);
+  else {
+    camera.rotation.set(pitch, yaw, bank * 0.19, "YXZ");
+    camera.position.add(
+      new V(0, 6, Math.max(25, 16 / aspect)).applyQuaternion(camera.quaternion),
+    );
+  }
+  if (cockpit) {
+    displays[0]("AIRSPEED", Math.round(speed), speed / speeds[k]);
+    displays[1]("ALTITUDE", Math.round(p.y), p.y / 2000);
+    displays[2]("FUEL", Math.ceil(fuel) + "%", fuel / 100);
+  }
+  camera.updateMatrixWorld();
+  let lock = weapons(dt);
+  mark(base, home, true);
+  for (let a of targets)
+    if (a.g.visible) mark(a.el, a.g.position, false, a === lock);
+  let ahead = p.clone().addScaledVector(forward, speed * 2);
+  let danger = ahead.y < height(ahead.x, ahead.z) + 20 || p.y - ground < 25;
+  let msg = auto
+    ? "CATAPULT LAUNCH"
+    : range > 7600
+      ? "TURN BACK · RANGE LIMIT"
+      : !fuel
+        ? "FUEL EMPTY"
+        : speed < 61
+          ? "STALL · THROTTLE UP"
+          : launch > 7 && p.distanceTo(home) < 650 && p.y < 130
+            ? speed > 95
+              ? "LANDING · REDUCE SPEED"
+              : dy < -10
+                ? "SINK RATE · PULL UP"
+                : "LANDING · ALIGN WITH DECK"
+            : danger
+              ? "TERRAIN · PULL UP"
+              : fuel <= 20
+                ? "LOW FUEL · RETURN TO SHIP"
+                : t < expiry
+                  ? notice
+                  : "";
+  if (msg !== $("#warn").textContent) {
+    $("#warn").textContent = msg;
+    if (msg && !auto) beep(800);
+  }
+  $("#status").innerHTML =
+    `SPD ${Math.round(speed)} m/s · THR ${Math.round(throttle * 100)}%<br>ALT ${Math.round(p.y)} m · VS ${Math.round(dy)} m/s<br>FUEL ${Math.ceil(fuel)}% · HIT ${hits}/18<br>GUN ∞ · MSL ∞`;
+  $("#guide").textContent =
+    launch < 12
+      ? getComputedStyle(pad).display === "none"
+        ? "ARROWS Fly · W/S Throttle · R Roll · SPACE Gun · M Missile · C View"
+        : "Stick to fly · Center targets for lock"
+      : "HDG " +
+        (((Math.round((-yaw * 180) / Math.PI) % 360) + 360) % 360) +
+        "° · SHIP " +
+        Math.round(p.distanceTo(home)) +
+        " m · " +
+        (cockpit ? "COCKPIT" : "CHASE");
+}
+let last = performance.now();
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (volume) {
+    volume.gain.setTargetAtTime(
+      playing && !paused && !muted ? 0.08 : 0,
+      audio.currentTime,
+      0.04,
+    );
+    engine.frequency.value = 55 + (speed || 0) * 0.39;
+  }
+  if (paused) return;
+  t += dt;
+  if (playing) fly(dt);
+  else {
+    pit.visible = false;
+    camera.position.set(0, 540, 1700);
+    camera.rotation.set(-0.14, -0.095, -0.055);
+    show.position
+      .set(-1, 0.58, -0.73)
+      .normalize()
+      .multiplyScalar(
+        Math.max(aspect <= 1 ? 35 : 39, (aspect <= 1 ? 35 : 39) / aspect),
+      );
+    show.lookAt(0, 0, 0);
+    plane.rotation.set(
+      0.045,
+      -0.03 + 0.08 * Math.sin(t * 0.38),
+      0.08 * Math.sin(t * 0.57),
+    );
+  }
+  env(camera, t);
+  renderer.clear();
+  renderer.render(scene, camera);
+  if (!playing) {
+    renderer.clearDepth();
+    renderer.render(preview, show);
+  }
+}
+requestAnimationFrame(frame);
