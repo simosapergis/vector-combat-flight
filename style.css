@@ -563,3 +563,79 @@ h2 {
     font-size: 35px;
   }
 }
+
+#eject {
+  position: absolute;
+  pointer-events: auto;
+  right: 5%;
+  top: calc(5% + 54px);
+  background: #441c13de;
+  border-color: #ff9165;
+  color: #ffbea0;
+  font: 700 14px Barlow;
+  letter-spacing: 1.4px;
+  padding: 0 15px;
+}
+#eject:hover, #eject:active { background: #ae431b; color: white; }
+.rescuing :is(#eject,#status,#warn,#cross,#marks,#touch),
+.landed :is(#pad,#guide) { display:none; }
+#telemetry,#outcome,#feed span {
+  position:absolute;
+  background:#061727e8;
+  border:1px solid #c8eff938;
+  border-radius:8px;
+  padding:12px 16px;
+  font:600 14px Barlow;
+  font-variant-numeric:tabular-nums;
+}
+#telemetry {top:4%;left:3%;line-height:1.55}
+#telemetry strong,#outcome strong {
+  display:block;
+  color:#90f4ff;
+  font:700 21px "Barlow Condensed";
+  text-transform:uppercase;
+  letter-spacing:1px;
+}
+#feed {
+  position:absolute;
+  top:calc(5% + 56px);
+  right:4%;
+  width:min(26%,370px);
+  aspect-ratio:16/10;
+  border:2px solid #d5faff9e;
+  box-shadow:0 6px 25px #00182b55;
+}
+#feed span {
+  bottom:0;
+  left:0;
+  padding:4px 8px;
+  font-size:12px;
+  letter-spacing:1px;
+  text-transform:uppercase;
+  border:0;
+  border-radius:0 5px 0 0;
+}
+#feed span:before { content:"●"; color:#ff7f45; margin-right:6px; }
+#outcome {
+  pointer-events:auto;
+  bottom:4%;
+  left:50%;
+  transform:translateX(-50%);
+  text-align:center;
+  white-space:nowrap;
+}
+#outcome strong {margin-bottom:10px}
+#outcome button {padding:0 16px}
+#again {background:#e9501a}
+#again:hover {background:#ff722a}
+#outcome.failed strong {color:#ff9461}
+@media (max-width:760px),(max-height:600px){
+  #eject {top:calc(3% + 41px);right:4%;height:34px;font-size:12px;}
+  #telemetry {padding:6px 9px;font-size:12px;top:3%}
+  #telemetry strong {font-size:16px}
+  #feed {top:calc(3% + 44px);width:min(36%,185px)}
+  #feed span {font-size:10px;letter-spacing:.3px;padding:3px 4px}
+  #outcome {padding:8px}
+  #outcome button {height:36px;padding:0 11px}
+  #outcome strong {font-size:17px;margin-bottom:6px}
+}

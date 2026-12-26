@@ -7,6 +7,7 @@ try {
   process.env.GAME_URL = server.resolvedUrls.local[0];
   await import("./check.mjs");
   await import("./scenarios.mjs");
+  await import("./rescue-check.mjs");
 } finally {
   await server.close();
 }

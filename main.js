@@ -1,3 +1,4 @@
+import { rescue } from "./rescue";
 import { effects } from "./effects.js";
 import * as T from "three";
 import "@fontsource/barlow/latin-600.css";
@@ -48,6 +49,8 @@ $("nav").innerHTML =
     )
     .join("") +
   '<button id="go">Take off <svg viewBox="0 0 24 24"><path d="M4 4L12 12 4 20M12 4L20 12 12 20"/></svg></button>';
+let recovery = null;
+let pitchRate = 0, bankRate = 0;
 let k = 0,
   plane,
   playing = false,
@@ -212,6 +215,7 @@ function modal(title, msg, end = false) {
   if (playing)
     $("dialog button:last-child").onclick = () => {
       dialog.close();
+      clearRecovery();
       resetWeapons();
       playing = paused = false;
       ui();
@@ -226,13 +230,15 @@ dialog.oncancel = (e) => {
 $("#help").onclick = () =>
   modal(
     "Flight controls",
-    `<p>← → or A D · Bank and turn<br>↑ ↓ · Nose up / down<br>W S · Increase / decrease throttle<br>R · 360° roll &nbsp; C · Change view<br>Space · Gun &nbsp; M · Missile &nbsp; Esc · Pause</p>
+    `<p>← → or A D · Bank and turn<br>↑ ↓ · Nose up / down<br>W S · Increase / decrease throttle<br>R · 360° roll &nbsp; C · Change view<br>E · Eject once · Automatic parachute<br>← → Steer · ↑ Glide · ↓ Brake<br>Space · Gun &nbsp; M · Missile &nbsp; Esc · Pause</p>
 <p>On touchscreens steer with the left stick. Push up to climb. Hold GUN to fire. Center an orange target until it turns green for weapon assist.</p>
 <p>Launch is automatic. Follow the cyan ship marker home. Approach along the deck from either end. Set throttle to 25%, descend gently and level the wings. Touch down below 95 m/s with descent under 10 m/s.</p>`,
   );
 $("#cam").onclick = () => (cockpit = !cockpit);
 function press(code) {
   if (!playing || paused) return;
+  if (code === "KeyE") return launchSeat();
+  if (recovery && !code.startsWith("Arrow") && code !== "Escape") return;
   keys.add(code);
   if (code === "KeyC") cockpit = !cockpit;
   if (code === "KeyR" && launch >= 3 && !roll) roll = 0.001;
@@ -240,6 +246,7 @@ function press(code) {
 }
 onkeydown = (e) => {
   if (playing && !paused) {
+    if (recovery?.landed && e.code !== "Escape") return;
     e.preventDefault();
     if (!e.repeat) press(e.code);
   }
@@ -302,7 +309,34 @@ function ui() {
   $("#menu").hidden = playing;
   $("#hud").hidden = $("#cam").hidden = !playing;
 }
+function clearRecovery() {
+  recovery?.dispose();
+  recovery = null;
+}
+function launchSeat() {
+  if (!playing || paused || recovery) return;
+  clear();
+  resetWeapons();
+  cockpit = pit.visible = false;
+  $("#cam").hidden = true;
+  recovery = rescue(scene, plane, fx, {
+    p, speed, yaw, pitch, bank, roll, throttle, fuel, launch, pitchRate, bankRate,
+    time: t, max: speeds[k], name: names[k],
+  });
+  setText(guide, touchControls.matches ? "Stick · Steer and brake" : "← → Steer · ↑ Glide · ↓ Brake");
+  beep(185, 0.4, "sawtooth");
+}
+$("#eject").onclick = launchSeat;
+$("#again").onclick = () => start();
+$("#selectAircraft").onclick = () => {
+  clearRecovery();
+  clear();
+  playing = false;
+  ui();
+  select(k);
+};
 function start() {
+  clearRecovery();
   clear();
   playing = true;
   cockpit = false;
@@ -320,6 +354,7 @@ function start() {
     missileTimer =
     expiry =
       0;
+  pitchRate = bankRate = 0;
   throttle = 0.56;
   fuel = 100;
   resetWeapons();
@@ -596,6 +631,7 @@ function mark(el, pos, isBase, locked) {
 function fly(dt) {
   let axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b));
   launch += dt;
+  const priorPitch = pitch, priorBank = bank;
   let auto = launch < 3;
   if (auto) {
     speed = launch * 55;
@@ -623,6 +659,8 @@ function fly(dt) {
       if (roll >= Math.PI * 2) roll = 0;
     }
   }
+  pitchRate = dt ? (pitch - priorPitch) / dt : 0;
+  bankRate = dt ? (bank - priorBank) / dt : 0;
   fuel = Math.max(0, fuel - dt * (0.13 + 0.34 * throttle));
   plane.rotation.set(pitch, yaw, bank - roll, "YXZ");
   forward.set(0, 0, -1).applyQuaternion(plane.quaternion);
@@ -735,7 +773,7 @@ function frame(now) {
   last = now;
   if (volume) {
     volume.gain.setTargetAtTime(
-      playing && !paused && !muted ? 0.08 : 0,
+      playing && !paused && !recovery && !muted ? 0.08 : 0,
       audio.currentTime,
       0.04,
     );
@@ -743,7 +781,13 @@ function frame(now) {
   }
   if (paused) return;
   t += dt;
-  if (playing) fly(dt);
+  if (recovery) {
+    recovery.update(
+      dt, camera,
+      Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft")) + stickX,
+      Number(keys.has("ArrowUp")) - Number(keys.has("ArrowDown")) + stickY,
+    );
+  } else if (playing) fly(dt);
   else {
     pit.visible = false;
     camera.position.set(0, 540, 1700);
@@ -767,6 +811,7 @@ function render() {
   env(camera, t);
   renderer.clear();
   renderer.render(scene, camera);
+  recovery?.render(renderer, env, t);
   if (!playing) {
     renderer.clearDepth();
     renderer.render(preview, show);
