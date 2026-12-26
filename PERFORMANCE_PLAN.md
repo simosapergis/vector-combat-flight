@@ -1,114 +1,195 @@
-# Vector flight performance plan
+# Vector Combat Flight performance decisions and results
 
-Prioritize smooth flight and responsive controls.
-Keep the existing art, resolution, simulation timing, marker accuracy and typography.
+The largest improvement came during carrier takeoff under heavy CPU pressure.
+At 18× Chrome CPU throttling, the optimized game went from **52.8 to 59.0 FPS** during launch, and the share of frame intervals longer than 25 ms fell from **13.6% to 1.6%**.
+At 6× throttling, both builds sustained 60 FPS while the optimized build spent **27% less time on main-thread tasks**.
 
-## Evidence at a2d5db9
+## What we compared
 
-A fresh Chrome session on the local Pages build requested four Latin WOFF2 faces totaling 91,784 bytes.
-With gzip HTML, CSS and JavaScript the estimated body total is 246,448 bytes, excluding headers.
-The reported 249 KB is plausible but depends on hosting and compression.
+| Branch | Commit | Contents |
+| --- | --- | --- |
+| `codex/performance-baseline` | `f94279e` | Original game at `a2d5db9` plus the benchmark |
+| `codex/performance-improvements` | `46d7d17` | Same benchmark plus cockpit, HUD, carrier and font changes |
 
-A local Chrome probe ran the default F-35 straight ahead in cockpit mode at 1100 x 690.
-It stepped fly() 1,200 times at 1/60 s and sampled renders with and without the ship.
-It counted changes to the status and guide strings and each panel's value plus lit bar count, including the first paint.
+The goal was to preserve the game's appearance and responsiveness while reducing the work required for each frame.
+A fresh Chrome session on the local Pages build requested four fonts totaling 91,784 bytes.
+With gzip compression for HTML, CSS and JavaScript, the estimated initial body size was 246,448 bytes before headers.
+That small initial download and the repeated work observed during play led us to prioritize rendering and HUD updates.
 
-| Simulation interval | Panel changes out of 1,800 redraws | Status changes out of 600 | Guide changes out of 600 |
-| --- | ---: | ---: | ---: |
-| First 10 seconds | 221 | 228 | 1 |
-| Next 10 seconds | 4 | 4 | 481 |
+## Decisions and measured effects
 
-The carrier contributed 105 of 175 draw calls at step 1, 97 of 167 at step 60, 20 of 88 at step 180 and zero of 38 at step 1,200.
-Target placement was random.
-These counts identify avoidable work.
-The probe did not measure live frame times or device GPU cost.
+### 1. Redraw cockpit instruments only when their appearance changes
 
-## Implementation order
+Each of the three instruments uses a 256 × 192 canvas as a texture in the 3D cockpit.
+The original game repainted all three canvases and marked their textures for upload on every cockpit frame.
+During steady flight, the same fuel percentage and bar count could remain visible for hundreds of frames.
 
-### 1. Establish a repeatable baseline
+In [main.js](main.js), each instrument now remembers its last displayed value and number of lit bars.
+The bar count is `clamp(Math.ceil(percent * 20), 0, 20)`, which preserves the original 20-segment threshold.
+The first call paints the instrument, and subsequent calls skip painting and setting `map.needsUpdate` when both values match.
+Checking the bars separately matters because the gauge can cross a segment boundary while its rounded number stays the same.
 
-- Add a separate Playwright performance scenario using the test-only injection pattern in scenarios.mjs.
-  Fix target positions and replay identical inputs for menu, launch, steady chase, cockpit, dense target locks, sustained fire and carrier approach.
-- Use fixed steps for deterministic counters and screenshots.
-  Run real-time production builds separately with the same viewport, refresh rate and drawing buffer before and after each change.
-  Collect at least five warmed runs per case on desktop and a representative physical phone.
-- Record median and p95 frame interval, missed refreshes, main-thread style and layout time, DOM mutations, panel redraws, draw calls and triangles.
-  Sum both menu render passes and separate cold startup from warmed flight.
-  Measure navigation to first usable menu as well as network bytes because world generation runs synchronously.
-- Compare per-scenario medians and run-to-run spread.
-  Investigate regressions outside baseline noise and avoid absolute FPS gates on shared CI.
-
-### 2. Remove redundant cockpit and HUD work in main.js
-
-- In each displays closure, remember the last value and lit segment count.
-  Use clamp(Math.ceil(percent * 20), 0, 20) to preserve the existing threshold.
-  Skip canvas drawing and map.needsUpdate only when both match.
-  Test first paint, a bar crossing with unchanged text, restart and switching aircraft.
-- Create persistent status text nodes once with the existing line breaks.
-  Update only changed formatted values, keep the weapons line static and guard guide and marker text writes.
-  Preserve the existing warning change check and beep behavior.
-  Read the pad mode on media query changes using the same breakpoints as style.css.
-- Keep projection and lock feedback at frame rate.
-  Preserve the grouped rectangle reads before visibility writes in keepTargetsClear.
-  Profile forced layout after the simpler changes.
-  Only if still costly, test calculating projected rectangles from measured dimensions with invalidation on content, font, zoom, orientation and control changes.
-  Preserve locked-first and nearest-first priority, ship clearance and the locked label offset.
-- Require zero redundant panel uploads and text replacements for unchanged displays.
-  Replay the baseline and compare every displayed value and marker placement.
-
-### 3. Batch the carrier in world.js
-
-- Start with three ship-local InstancedMesh groups using a unit box and static scale and translation matrices.
-  Group 78 cyan lights, 25 yellow dashes and 8 white threshold stripes separately.
-  Preserve basic shading for lights and flat standard shading for paint.
-  Leave the other eight boxes alone.
-- Compute bounds after setting matrices and keep frustum culling enabled.
-  Verify at most 11 carrier draws when fully visible and zero when fully outside the frustum.
-  Inspect both approach directions, grazing angles, launch and menu for clipping and flicker.
-  Check triangle counts because partial visibility now submits whole groups.
-- Leave the already instanced trees, tiled terrain and batched effects intact.
-  If open-water or mountain flight still misses refreshes, repeat the same view at a lower drawing-buffer size as a diagnostic.
-  Investigate ocean, terrain and sky shading if pixel cost dominates before proposing any quality changes.
-
-### 4. Evaluate font savings independently
-
-- Verify cold and cached transfers on the deployed build.
-  Latin-only imports can trim emitted assets but Chrome already requests only Latin fonts here.
-- If startup warrants it, generate reproducible WOFF2 subsets from pinned sources with license notices.
-  Inventory UI strings, CSS capitalization, dynamic numbers, punctuation, arrows and symbols.
-  Check original glyph coverage and preserve existing fallback where necessary.
-- Compare cold bytes, menu readiness and screenshots for all aircraft, dialogs, warnings and both input modes.
-  Keep custom subsets only if measured savings justify maintaining glyph coverage.
-
-## Release checks
-
-Run npm test and npm run build -- --base /vector-combat-flight/ for each implementation change.
-Review matched desktop and phone screenshots including portrait, landscape, zoom, lock, camera changes and retry.
-Attach before and after counters and timing distributions to each change.
-Keep each optimization independently reversible.
-
-## Implementation results
-
-Run `npm run benchmark` for deterministic checks or `npm run benchmark -- /tmp/vector-shots` to capture matching PNGs.
-The benchmark seeds the game again immediately before takeoff so changes in Three.js object creation do not move the targets.
-It tests desktop, portrait and landscape viewports, an unchanged gauge value crossing a bar boundary, and a chase-camera approach.
-
-| Metric | Baseline | Updated |
+| Instrument | Original redraws | Optimized redraws |
 | --- | ---: | ---: |
-| Desktop first launch frame, total draws | 175 | 81 |
-| Desktop first launch frame, carrier draws | 105 | 11 |
-| Desktop first launch frame, triangles | 672,066 | 672,234 |
-| Cockpit redraws in 1,200 steps | 3,600 | 225 |
-| Steps that changed status DOM | 1,200 | 232 |
-| Steps that changed guide DOM | 1,200 | 482 |
+| Airspeed | 1,200 | 175 |
+| Altitude | 1,200 | 43 |
+| Fuel | 1,200 | 7 |
+| **Total** | **3,600** | **225** |
 
-Instancing trades a small number of extra triangles at partial visibility for fewer draws.
-At step 1,200 the carrier contributed zero draws in all three viewports.
-Of 21 paired screenshots, 17 matched exactly and four differed by 1 to 14 pixels on the deck.
-The Latin imports keep the same four WOFF2 downloads and reduce gzip CSS from 3.05 to 2.57 kB.
-Custom font files and shader changes remain deferred.
+The 20-second flight required **93.75% fewer redraws**.
+The first ten seconds required 221 redraws across all three panels, and the next ten required four.
+These counts track requests to update textures through their version numbers.
+The fixed-step benchmark renders selected frames, so the counts represent requested updates rather than completed GPU transfers.
 
-Five local headless Chrome production runs per build at 1100 × 690 sampled cockpit launch from 0.5 to 3 seconds.
-Both builds produced a median frame interval of 16.7 ms with p95 between 16.7 and 16.8 ms.
-These results show reduced work at the same observed refresh rate.
-Physical phone timing, sustained thermal behavior and deployed network performance remain unverified.
+### 2. Update HUD text only when the displayed text changes
+
+The original HUD rebuilt the status panel with `innerHTML` every frame, including the permanent weapons line.
+The updated game creates three text nodes and their line breaks once, then updates each row only when its formatted text changes.
+The weapons line is static.
+The guide and target labels also skip duplicate text writes, and the existing warning check preserves the timing of warning sounds.
+
+The guide now uses the same media query as [style.css](style.css) for touch controls, covering coarse pointers or a viewport up to 900 pixels wide.
+This replaces a per-frame read of the pad's computed style.
+CSS now assigns the ship, target and locked-target colors, and marker visibility changes only when the hidden state changes.
+
+Marker projection and lock feedback still run each frame so labels follow moving targets.
+The overlap checks still measure control and label rectangles before applying visibility changes.
+Keeping those measurements preserves the priority of locked and nearby targets when text widths or viewport dimensions change.
+
+| Steps with a DOM change out of 1,200 | Original | Optimized | Reduction |
+| --- | ---: | ---: | ---: |
+| Status panel | 1,200 | 232 | 80.7% |
+| Guide | 1,200 | 482 | 59.8% |
+
+The benchmark counts a step once if any text in the corresponding panel changes.
+The guide changes more often after 12 seconds because it starts showing the distance to the ship.
+The timing tests measure the combined effect of all changes, so they cannot assign a specific share of the CPU savings to the HUD.
+
+### 3. Batch the carrier's repeated deck details
+
+The carrier originally contained 119 separate meshes.
+The first desktop launch frame drew 105 of them, making the carrier the largest immediate opportunity to reduce draw calls.
+The terrain already used tiles, the trees used instancing, and the particle effects shared a batch.
+
+In [world.js](world.js), three Three.js `InstancedMesh` objects now draw the 78 cyan lights, 25 yellow dashes and 8 white threshold stripes.
+Each group shares one box geometry sized for its details and uses a translation matrix for each position.
+The lights retain their unlit material, while the paint retains flat shading.
+The eight other carrier parts draw separately, giving the fully visible carrier a maximum of 11 draws.
+
+Each batch has a bounding sphere computed after placement so Three.js can skip it when it falls outside the camera view.
+The trade-off is that a visible part of a batch can cause the renderer to submit the whole group.
+
+| Desktop cockpit frame | Carrier draws before → after | Total draws before → after | Triangles before → after |
+| --- | ---: | ---: | ---: |
+| First launch frame | 105 → 11 | 175 → 81 | 672,066 → 672,234 |
+| 1 second | 97 → 11 | 166 → 80 | 671,958 → 672,222 |
+| 3 seconds | 20 → 7 | 84 → 71 | 619,458 → 620,598 |
+| 10 seconds | 0 → 0 | 56 → 56 | 619,122 → 619,122 |
+| 20 seconds | 0 → 0 | 38 → 38 | 469,246 → 469,246 |
+
+The first frame needed **54% fewer scene draws** and **90% fewer carrier draws** at the cost of 168 additional triangles.
+At 20 seconds, the carrier contributed zero draws in all three tested viewports.
+The benefit is concentrated near the ship, especially during takeoff.
+
+### 4. Limit the build to the Latin fonts the game uses
+
+The four Fontsource imports in [main.js](main.js) now select the Latin versions of Barlow 600 and 700, Barlow Condensed 700 and Barlow Condensed 800 italic.
+This removes unused language variants from the build while preserving the font faces Chrome already selected.
+
+| Local Pages build | Original | Optimized |
+| --- | ---: | ---: |
+| Emitted font files, including WOFF fallbacks | 24 | 8 |
+| Latin WOFF2 files requested by Chrome | 4 | 4 |
+| Font download | 91,784 bytes | 91,784 bytes |
+| Gzip CSS | 3.05 KB | 2.57 KB |
+| Gzip JavaScript | 150.71 KB | 150.94 KB |
+
+The packaging change saved 0.48 KB of compressed CSS, partly offset by 0.23 KB of additional JavaScript.
+Custom character subsets were deferred because they would require checking every dynamic label, number, symbol and fallback against the original fonts.
+The current change provides no font transfer savings in the tested browser.
+
+## Frame timing under CPU pressure
+
+The real-time test used local production builds in headless Chrome at 1100 × 690 with a device scale factor of 1.
+It seeded target placement, started the F-35 in cockpit view and let it fly straight for eight seconds.
+The test alternated which build ran first in each pair and used Chrome DevTools Protocol to set CPU throttling.
+It measured intervals between `requestAnimationFrame` callbacks from 0.25 to 3 seconds during launch and from 3 to 8 seconds once airborne.
+The first 250 ms were excluded from frame timing to reduce the effect of switching views.
+
+The table reports the median of each run's result across five pairs at 6× and four pairs at 18×.
+A slow frame is an interval longer than 25 ms, between one and two refresh intervals at 60 Hz.
+The p95 interval is the time within which 95% of sampled frames arrived.
+
+| CPU setting and phase | FPS before → after | p95 before → after | Slow frames before → after |
+| --- | ---: | ---: | ---: |
+| 6× launch | 60.0 → 60.0 | 16.7 → 16.8 ms | 0% → 0% |
+| 6× airborne | 60.0 → 60.0 | 16.7 → 16.7 ms | 0% → 0% |
+| 18× launch | 52.8 → 59.0 | 33.4 → 16.8 ms | 13.6% → 1.6% |
+| 18× airborne | 59.5 → 59.9 | 16.8 → 16.8 ms | 0.84% → 0.17% |
+
+All four 18× launch pairs showed higher FPS and fewer slow frames after optimization.
+The first pair was slower overall, so the individual results are included below.
+
+| 18× launch pair | FPS before → after | Slow frames before → after |
+| --- | ---: | ---: |
+| 1 | 41.1 → 54.4 | 46.2% → 10.2% |
+| 2 | 52.6 → 58.8 | 14.0% → 2.0% |
+| 3 | 53.0 → 59.6 | 13.1% → 0.6% |
+| 4 | 53.1 → 59.2 | 13.0% → 1.3% |
+
+Chrome's task metrics cover the full eight-second sample, including the initial view change.
+Script and layout time are components of main-thread time.
+
+| CPU setting | Main-thread time before → after | Script time before → after | Layout time before → after |
+| --- | ---: | ---: | ---: |
+| 6× | 2.31 → 1.68 s | 1.35 → 0.92 s | 0.39 → 0.30 s |
+| 18× | 6.67 → 4.83 s | 3.89 → 2.59 s | 1.08 → 0.82 s |
+
+Five additional unthrottled production runs per build sampled launch from 0.5 to 3 seconds.
+Both builds had a median interval of 16.7 ms and p95 between 16.7 and 16.8 ms.
+The main benefit on this machine was extra CPU capacity at 60 FPS, which translated into smoother takeoff when CPU time became scarce.
+
+## Visual and gameplay verification
+
+The production build and `npm test` passed on the optimized branch.
+The gameplay suite covered all three aircraft, camera switching, firing, target destruction, retry, mobile rotation and zoom, and both successful and failed landings.
+
+The screenshot comparison covered the menu, five cockpit frames and a chase-camera approach at 1100 × 690, 390 × 844 and 844 × 390.
+Of 21 pairs, 17 were pixel-identical.
+The remaining four differed by 1 to 14 pixels each, totaling 27 changed pixels on the carrier deck.
+Resolution, anti-aliasing, terrain detail, tree density, shaders and flight physics were preserved.
+
+The original portrait layout crops the outer cockpit instruments and lets touch controls cover part of the panel at 390 × 844.
+The same issue appears in both builds and remains a separate layout decision.
+
+## Reproducing the comparison
+
+The shared [benchmark](benchmark.mjs) uses Playwright and installed Google Chrome.
+It resets the random seed immediately before takeoff so changes in Three.js object creation cannot shift target placement.
+The F-35 flies straight in cockpit view without steering or throttle inputs for 1,200 steps of 1/60 second, equivalent to 20 seconds of simulated flight.
+Each row reports draw calls and triangles at the sampled frame, while the HUD and redraw counts cover the steps since the previous sample.
+
+Run these commands from the repository with dependencies installed.
+
+```sh
+git switch codex/performance-baseline
+npm run benchmark -- /tmp/vector-before | tee /tmp/vector-before.txt
+
+git switch codex/performance-improvements
+npm run benchmark -- /tmp/vector-after --verify-optimized | tee /tmp/vector-after.txt
+npm test
+npm run build -- --base /vector-combat-flight/
+```
+
+The optional `--verify-optimized` flag checks carrier draw limits, steady-flight HUD and instrument updates, and a bar crossing with unchanged text.
+The fixed-step benchmark measures work and captures screenshots.
+The CPU-throttled measurements used a separate local real-time harness because fixed simulation steps cannot reveal missed refreshes.
+
+## Limits and remaining decisions
+
+Chrome CPU throttling models CPU pressure on the test machine.
+The 18× setting is a stress test and does not correspond to a specific phone.
+Physical phone GPU performance, sustained thermal behavior, battery use and deployed network timing remain unmeasured.
+
+Further changes to marker layout calculations require profiling with dense target locks, where stale measurements could cause labels to overlap.
+Any changes to ocean, terrain or sky shading should follow evidence of a GPU bottleneck on physical hardware.
