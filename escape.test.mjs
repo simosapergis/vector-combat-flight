@@ -99,3 +99,28 @@ test("frame rate does not change landing or impact", () => {
   }
   assert.deepEqual(run(30), run(144));
 });
+
+test("pilot follows canopy bank with a damped delay and recovers after release", () => {
+  const s = launch();
+  advance(s, 4);
+  advance(s, 0.55, 1);
+  assert.ok(s.swing.bank < -0.08);
+  assert.ok(Math.abs(s.swing.roll) < Math.abs(s.swing.bank));
+  advance(s, 1.8, 1);
+  assert.ok(s.swing.roll < -0.15);
+  advance(s, 6);
+  assert.ok(Math.abs(s.swing.roll) < 0.07);
+});
+
+test("braking and release produce consistent swing at different frame rates", () => {
+  function simulate(hz) {
+    const s = launch();
+    for (let i = 0; i < 8 * hz; i++)
+      advance(s, 1 / hz, 0.3, i < 5 * hz ? -1 : 0);
+    return s.swing;
+  }
+  const slow = simulate(30),
+    fast = simulate(144);
+  for (const key of Object.keys(slow))
+    assert.ok(Math.abs(slow[key] - fast[key]) < 0.005, key);
+});

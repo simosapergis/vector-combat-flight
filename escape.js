@@ -117,6 +117,7 @@ export function eject({
     age: 0,
     time,
     turn: 0,
+    swing: { roll: 0, pitch: 0, rollRate: 0, pitchRate: 0, bank: 0, gust: 0 },
     brake: 0,
     open: 0,
     phase: "Ejecting",
@@ -132,6 +133,25 @@ function fall(body, dt, time) {
   body.v.multiplyScalar(1 / (1 + 0.005 * body.v.length() * dt));
   body.p.addScaledVector(body.v, dt);
   if (body.p.y < surface(body.p, time).y) body.done = true;
+}
+
+// The canopy banks first. The suspended load follows as a damped
+// pendulum, integrated on the flight clock rather than the render clock.
+function swingUnderCanopy(s, dt) {
+  const a = s.swing;
+  const gust =
+    0.6 * Math.sin(s.time * 1.41 + s.p.x * 0.018) +
+    0.4 * Math.sin(s.time * 2.35 + s.p.z * 0.035);
+  a.gust = gust * s.open;
+  a.bank = damp(a.bank, -0.27 * s.turn + 0.042 * a.gust, 4, dt);
+  const impulse = s.open * (1 - s.open) * 4;
+  const pitch =
+    0.2 * s.brake - 0.045 * s.open + 0.045 * a.gust + 0.44 * impulse;
+  a.rollRate += dt * ((gravity / 4.9) * (a.bank - a.roll) - 1.12 * a.rollRate);
+  a.pitchRate +=
+    dt * ((gravity / 4.9) * (pitch - a.pitch) - 1.16 * a.pitchRate);
+  a.roll += a.rollRate * dt;
+  a.pitch += a.pitchRate * dt;
 }
 
 function pilotStep(s, dt, steer, pull) {
@@ -156,6 +176,7 @@ function pilotStep(s, dt, steer, pull) {
   s.turn = damp(s.turn, clamp(steer, -1, 1) * authority, 3, dt);
   s.brake = damp(s.brake, clamp(0.17 - 0.83 * pull, 0, 1) * authority, 2.4, dt);
   s.yaw -= dt * s.turn * 0.65;
+  swingUnderCanopy(s, dt);
   const glide = (4.5 - 2.9 * s.brake) * authority;
   const relative = v.clone().sub(wind);
   relative.x += Math.sin(s.yaw) * glide;
@@ -203,8 +224,9 @@ function pilotStep(s, dt, steer, pull) {
 
 export function advance(s, delta, steer = 0, pull = 0) {
   s.lag += delta;
-  while (s.lag >= step) {
-    s.lag -= step;
+  // Frame fractions can leave a complete step a few ulps below the threshold.
+  while (s.lag + 1e-12 >= step) {
+    s.lag = Math.max(0, s.lag - step);
     s.time += step;
     s.age += step;
     updateJet(s.jet, step, s.time);

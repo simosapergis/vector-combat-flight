@@ -42,10 +42,24 @@ window.skipFlight=(seconds)=>{
  recovery.update(seconds,camera,0,0)
  render()
 }
+window.hasModel=name=>!!scene.getObjectByName(name)
+window.hasRaft=()=>!!scene.getObjectByName("Survival raft")
 window.stats=()=>[renderer.info.memory.geometries,renderer.info.memory.textures]
 `,
     });
   });
+  // Hold back the dynamic module to simulate a cold start on a slow link.
+  let releaseModule;
+  const gate = new Promise((resolve) => {
+    releaseModule = resolve;
+  });
+  let downloads = 0;
+  await page.route("**/rescue-model.js*", async (route) => {
+    downloads++;
+    await gate;
+    await route.continue();
+  });
+  const requested = page.waitForRequest("**/rescue-model.js*");
   await page.goto(process.env.GAME_URL || server.resolvedUrls.local[0]);
   const shot = async (n) =>
     page.screenshot({ path: "/tmp/seat-" + n + ".jpg", quality: 90 });
@@ -72,6 +86,39 @@ window.stats=()=>[renderer.info.memory.geometries,renderer.info.memory.textures]
     console.log(label, sample);
   };
   await page.click("#go");
+  await page.waitForSelector("#eject");
+  assert.equal(downloads, 0);
+  const immediate = await page.evaluate(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyE" }));
+    return (
+      document.querySelector("#hud").classList.contains("rescuing") &&
+      window.hasModel("Seat launch")
+    );
+  });
+  assert.ok(immediate);
+  await requested;
+  await page.waitForFunction(
+    () =>
+      document.querySelector("#telemetry strong").textContent ===
+      "Under canopy",
+  );
+  assert.equal(
+    await page.evaluate(() => window.hasModel("Detailed rescue")),
+    false,
+  );
+  releaseModule();
+  await page.waitForFunction(() => window.hasModel("Detailed rescue"));
+  assert.equal(
+    await page.evaluate(() => window.hasModel("Seat launch")),
+    false,
+  );
+  await page.click("#help");
+  await page.click("dialog button:last-of-type");
+  await page.click("#go");
+  assert.equal(
+    await page.evaluate(() => window.hasModel("Detailed rescue")),
+    false,
+  );
   await measure("Flight");
   await shot("start");
   await page.keyboard.press("c");
@@ -88,14 +135,20 @@ window.stats=()=>[renderer.info.memory.geometries,renderer.info.memory.textures]
   await page.keyboard.down("ArrowLeft");
   await page.waitForTimeout(550);
   await shot("open");
+  assert.equal(await page.evaluate(() => window.hasRaft()), false);
   await page.keyboard.up("ArrowLeft");
   await measure("Canopy");
+  await page.keyboard.press("c");
+  await page.waitForTimeout(1100);
+  await shot("close");
+  await page.tap("#cam");
   await skip(21);
   await page.locator("#outcome").waitFor();
   assert.equal(await page.textContent("#outcome strong"), "Safe splashdown");
   assert.ok(await page.isVisible("#feed"));
   await skip(2.6);
   await shot("raft");
+  assert.equal(await page.evaluate(() => window.hasRaft()), true);
   await measure("Raft");
   await skip(14);
   assert.ok(!(await page.isVisible("#feed")));
@@ -112,6 +165,9 @@ window.stats=()=>[renderer.info.memory.geometries,renderer.info.memory.textures]
   assert.ok(!(await page.isVisible("#outcome")));
   await shot("impact");
   await measure("Impact");
+  await page.tap("#cam");
+  await page.waitForTimeout(1100);
+  await shot("mobile-close");
   await page.tap("#help");
   await page.tap("dialog button:last-of-type");
   await page.locator("nav button").nth(1).tap();
@@ -137,8 +193,10 @@ window.stats=()=>[renderer.info.memory.geometries,renderer.info.memory.textures]
   for (const mode of ["deck", "land", "deck"]) {
     await setup(mode);
     await page.keyboard.press("e");
+    await page.waitForFunction(() => window.hasModel("Detailed rescue"));
     await skip(65);
     await shot(mode);
+    assert.equal(await page.evaluate(() => window.hasRaft()), false);
     assert.equal(
       await page.textContent("#outcome strong"),
       mode === "deck" ? "Deck landing" : "Safe landing",
@@ -150,6 +208,7 @@ window.stats=()=>[renderer.info.memory.geometries,renderer.info.memory.textures]
     );
     await page.click("#again");
   }
+  assert.equal(downloads, 1);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

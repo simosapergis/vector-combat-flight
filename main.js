@@ -1,4 +1,4 @@
-import { rescue } from "./rescue";
+import { rescue } from "./rescue.js";
 import { effects } from "./effects.js";
 import * as T from "three";
 import "@fontsource/barlow/latin-600.css";
@@ -234,13 +234,16 @@ $("#help").onclick = () =>
 <p>On touchscreens steer with the left stick. Push up to climb. Hold GUN to fire. Center an orange target until it turns green for weapon assist.</p>
 <p>Launch is automatic. Follow the cyan ship marker home. Approach along the deck from either end. Set throttle to 25%, descend gently and level the wings. Touch down below 95 m/s with descent under 10 m/s.</p>`,
   );
-$("#cam").onclick = () => (cockpit = !cockpit);
+$("#cam").onclick = () => {
+  if (recovery) recovery.changeView();
+  else cockpit = !cockpit;
+};
 function press(code) {
   if (!playing || paused) return;
   if (code === "KeyE") return launchSeat();
+  if (code === "KeyC") return $("#cam").click();
   if (recovery && !code.startsWith("Arrow") && code !== "Escape") return;
   keys.add(code);
-  if (code === "KeyC") cockpit = !cockpit;
   if (code === "KeyR" && launch >= 3 && !roll) roll = 0.001;
   if (code === "Escape") $("#help").click();
 }
@@ -318,12 +321,12 @@ function launchSeat() {
   clear();
   resetWeapons();
   cockpit = pit.visible = false;
-  $("#cam").hidden = true;
+  $("#cam").hidden = false;
   recovery = rescue(scene, plane, fx, {
     p, speed, yaw, pitch, bank, roll, throttle, fuel, launch, pitchRate, bankRate,
     time: t, max: speeds[k], name: names[k],
   });
-  setText(guide, touchControls.matches ? "Stick · Steer and brake" : "← → Steer · ↑ Glide · ↓ Brake");
+  setText(guide, touchControls.matches ? "Stick · Steer and brake · VIEW Camera" : "← → Steer · ↑ Glide · ↓ Brake · C View");
   beep(185, 0.4, "sawtooth");
 }
 $("#eject").onclick = launchSeat;
