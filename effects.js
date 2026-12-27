@@ -257,6 +257,17 @@ export function effects(scene) {
   }
   return {
     blast,
+    rocket(pos, axis) {
+      const plume = emit(pos, 0, 0.68, 0.4, 1.8, 0xfff3cd, 0xaaaeb8, 0.63);
+      plume.v.copy(axis).multiplyScalar(-6);
+      emit(pos, 1, 0.12, 0.75, 0.12, 0xffe173, 0xff5311, 1, 2);
+      for (let i = 0; i < 3; i++) {
+        const spark = emit(pos, 2, 0.26, 0.07, 0, 0xffffcc, 0xff8421, 1, 3);
+        spark.v.set(rand() * 5 - 2.5, 0, rand() * 5 - 2.5).addScaledVector(axis, -9);
+        spark.gravity = 10;
+        spark.aspect = 4;
+      }
+    },
     exhaust,
     update,
     clear() {

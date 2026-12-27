@@ -67,6 +67,7 @@ export function jet(k) {
       ],
       dark,
     );
+  const canopyStart = g.children.length;
   let canopy = [
     [-6, 0.02, 0.02, 0.62],
     [-5.1, 0.48, 0.42, 0.78],
@@ -93,6 +94,10 @@ export function jet(k) {
       paint,
     );
   }
+  const glass = new T.Group();
+  glass.add(...g.children.slice(canopyStart));
+  g.add(glass);
+  g.userData.glass = glass;
   hull(
     [
       [-2.3, 0.5, 0.38, 1],
