@@ -56,7 +56,7 @@ function launchModel(scene) {
   };
 }
 
-export function rescue(scene, plane, fx, flight) {
+export function rescue(scene, plane, fx, flight, onLanding) {
   const s = eject(flight);
   const glass = plane.userData.glass;
   const loading = new AbortController();
@@ -119,6 +119,7 @@ export function rescue(scene, plane, fx, flight) {
       outcome.hidden = false;
       outcome.classList.toggle("failed", !s.safe);
       outcome.firstElementChild.textContent = s.phase;
+      onLanding(s);
       if (s.surface === "Water")
         fx.blast(s.p.clone().addScaledVector(up, -0.88), 0.035, true);
     }

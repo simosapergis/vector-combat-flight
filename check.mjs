@@ -36,7 +36,7 @@ try {
     await p.waitForTimeout(300);
     await p.keyboard.up("Space");
     await p.keyboard.up("m");
-    assert.match(await p.textContent("#status"), /GUN ∞ · MSL ∞/);
+    assert.match(await p.textContent("#status"), /GUN 5\d\d · MSL 2[0-3]/);
     await p.keyboard.press("r");
     await p.waitForTimeout(1550);
     await p.keyboard.down("ArrowDown");
@@ -45,7 +45,7 @@ try {
     assert.match(await p.textContent("dialog"), /Water impact/);
     await p.tap("dialog button:first-of-type");
     await p.waitForFunction(() =>
-      document.querySelector("#status").textContent.includes("GUN ∞ · MSL ∞"),
+      document.querySelector("#status").textContent.includes("GUN 600 · MSL 24"),
     );
     await p.tap("#help");
     await p.tap("dialog button:last-of-type");

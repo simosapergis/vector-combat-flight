@@ -1,0 +1,96 @@
+export const loadout = { rounds: 600, missiles: 24 };
+export const medals = ["No medal", "Bronze", "Silver", "Gold", "Ace"];
+export const goals = [
+  "Destroy 3 targets for Bronze.",
+  "Land the jet safely with 3+ targets for Silver.",
+  "Destroy 10 targets and land safely for Gold.",
+  "Destroy all 18 targets and land safely for Ace.",
+  "Ace achieved. Try more gun kills for a higher score.",
+];
+
+export function newFlight() {
+  return { ...loadout, usedAssist: false, gunKills: 0, missileKills: 0 };
+}
+
+export const fuelBurn = (throttle) => 0.13 + 0.34 * throttle;
+
+// Cruise home at 56% power. Allow 45 seconds for turning and lining up.
+export function returnReserve(distance, maxSpeed) {
+  return Math.ceil(fuelBurn(0.56) * (distance / (0.56 * maxSpeed) + 45));
+}
+
+export function combat(flight) {
+  const hits = flight.gunKills + flight.missileKills;
+  const gun = flight.gunKills * 50,
+    missile = flight.missileKills * 25;
+  const objective = hits >= 3 ? 25 : 0;
+  return { hits, gun, missile, objective, points: gun + missile + objective };
+}
+
+export function escapeOutcome({ safe, surface }) {
+  if (!safe) return "failed";
+  return surface === "Deck" ? "precision" : "survived";
+}
+
+const outcomes = {
+  landed: ["Manual landing", 150],
+  assisted: ["Assisted landing", 50],
+  precision: ["Deck parachute landing", 50],
+  survived: ["Pilot survived", 25],
+  failed: ["Failed ejection", 0],
+  lost: ["Aircraft lost", 0],
+};
+
+export function score(flight, fuel, outcome) {
+  const result = combat(flight);
+  const landed = outcome === "landed";
+  const [label, reward] =
+    outcomes[landed && flight.usedAssist ? "assisted" : outcome];
+  // Deduct once from combat points, preserving the incentive to eject safely.
+  const lossPenalty = landed ? 0 : Math.min(50, result.points);
+  const eligible = landed && result.hits >= 3;
+  const medal = !result.objective
+    ? 0
+    : !landed
+      ? 1
+      : result.hits === 18
+        ? 4
+        : result.hits >= 10
+          ? 3
+          : 2;
+  const roundsValue = Math.floor(flight.rounds / 25);
+  const missileValue = flight.missiles * 2;
+  const fuelValue = Math.floor(fuel / 2);
+  const roundsBonus = eligible ? roundsValue : 0;
+  const missileBonus = eligible ? missileValue : 0;
+  const fuelBonus = eligible ? fuelValue : 0;
+  return {
+    ...result,
+    label,
+    reward,
+    lossPenalty,
+    missedEfficiency: eligible ? null : roundsValue + missileValue + fuelValue,
+    landed,
+    medal,
+    roundsBonus,
+    missileBonus,
+    fuelBonus,
+    total:
+      result.points -
+      lossPenalty +
+      reward +
+      roundsBonus +
+      missileBonus +
+      fuelBonus,
+  };
+}
+
+export function updateRecords(previous, result) {
+  return {
+    best: Math.max(previous.best, result.total),
+    medal: Math.max(previous.medal, result.medal),
+    targets: Math.max(previous.targets, result.hits),
+    landings: previous.landings + Number(result.landed),
+    flights: previous.flights + 1,
+  };
+}

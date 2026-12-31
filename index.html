@@ -26,7 +26,7 @@
       </section>
       <footer>
         <div class="strip">
-          <span><i></i> PRACTICE MODE</span><span>01 / 03</span>
+          <button id="records">PILOT RECORDS ↗</button><span>01 / 03</span>
         </div>
         <nav></nav>
       </footer>
@@ -38,13 +38,19 @@
         <div id="feed"><span></span></div>
         <div id="outcome" hidden>
           <strong role="status"></strong>
+          <button id="breakdown"></button>
           <button id="again">Fly again</button>
           <button id="selectAircraft">Aircraft selection</button>
         </div>
       </div>
-      <div id="status"></div>
+      <div id="status"><div id="score"></div></div>
+      <div id="gain"></div>
       <div id="marks"></div>
       <div id="cross" aria-hidden="true"></div>
+      <div id="approach" hidden>
+        <div><small></small><b></b></div>
+        <button id="assist" hidden></button>
+      </div>
       <div id="warn"></div>
       <div id="guide"></div>
       <div id="pad"><div></div></div>

@@ -18,6 +18,11 @@ try {
       body:
         (await res.text()) +
         `
+ window.goldFlight=()=>{
+   Object.assign(flight,{gunKills:5,missileKills:7,rounds:350,missiles:14})
+   fuel=30
+   finish("Safe touchdown.",true)
+ }
  window.missileActive=()=>shots.some(o=>o.big)
  window.stressWeapons=()=>{
    const original=shoot
@@ -25,7 +30,7 @@ try {
    shoot=(big,lock)=>{counts[big?'missile':'gun']++;original(big,lock)}
    keys.add('Space');keys.add('KeyM')
    try{
-    for(let i=0;i<2700;i++){
+    for(let i=0;i<3300;i++){
       weapons(1/60)
       if(shots.some(o=>o.big&&o.age<.14&&o.rack.visible)) throw Error('Mount reloaded during release')
     }
@@ -96,9 +101,10 @@ try {
     null,
     { timeout: 6000 },
   );
+  assert.match(await p.textContent("#score"), /^25 PTS/);
   const counts = await p.evaluate(() => window.stressWeapons());
   console.log("Sustained fire", counts);
-  assert(counts.gun > 500 && counts.missile > 4 && counts.active < 40);
+  assert.deepEqual(counts, {gun:600, missile:23, active:0});
   for (const fast of [true, false]) {
     await p.evaluate((f) => window.testApproach(f), fast);
     await p.waitForTimeout(300);
@@ -113,6 +119,17 @@ try {
     );
     await p.tap("dialog button:first-of-type");
   }
+  await p.evaluate(()=>window.goldFlight());
+  assert.equal(await p.textContent(".points"),"657 PTS");
+  assert.equal(await p.textContent(".rank"),"Gold");
+  for (const [width,height] of [[1100,690],[390,844],[844,390],[568,320]]) {
+    await p.setViewportSize({width,height});
+    await shot("award-"+width);
+    assert.ok(await p.locator("dialog").evaluate(el=>el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight));
+  }
+  await p.reload();
+  await p.tap("#records");
+  assert.match(await p.textContent("dialog"),/657 ptsHighest medalGoldMost targets12 \/ 18Safe jet landings2Completed flights3/);
 } finally {
   await b.close();
 }

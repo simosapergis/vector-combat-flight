@@ -1,0 +1,191 @@
+import { loadout, medals, goals, score, updateRecords } from "./scoring.js";
+
+const key = "vector.records.v1";
+let records = { best: 0, medal: 0, targets: 0, landings: 0, flights: 0 };
+let sessionOnly = false;
+try {
+  const saved = JSON.parse(localStorage.getItem(key));
+  if (
+    saved &&
+    Object.keys(records).every(
+      (k) => Number.isSafeInteger(saved[k]) && saved[k] >= 0,
+    ) &&
+    saved.medal < medals.length &&
+    saved.targets <= 18
+  )
+    records = saved;
+} catch {
+  // Private browsing or a damaged save must not block takeoff.
+}
+
+function signed(points) {
+  return points < 0 ? String(points) : "+" + points;
+}
+
+function row(name, value, points) {
+  return (
+    '<div class="stat"><span>' +
+    name +
+    "</span><b>" +
+    value +
+    "</b>" +
+    (points === undefined
+      ? ""
+      : `<em role="img" aria-label="${signed(points)} points"><span class="earned${points < 0 ? " deduction" : ""}" aria-hidden="true">${signed(points)}</span></em>`) +
+    "</div>"
+  );
+}
+
+export function logbook() {
+  return (
+    '<div class="stats">' +
+    row("Best score", records.best + " pts") +
+    row("Highest medal", medals[records.medal]) +
+    row("Most targets", records.targets + " / 18") +
+    row("Safe jet landings", records.landings) +
+    row("Completed flights", records.flights) +
+    "</div>" +
+    '<p class="hint">' +
+    (sessionOnly
+      ? "Records available this session only."
+      : "Records are saved in this browser.") +
+    "</p>"
+  );
+}
+
+// The same insignia takes on the metal and highlights of the earned tier.
+function insignia(tier) {
+  if (!tier) return "";
+  return `<svg class="wings" aria-hidden="true" viewBox="0 0 220 104">
+    <defs>
+      <linearGradient id="alloy" x2="0.22" y2="1">
+        <stop stop-color="white"/><stop offset=".25" stop-color="currentColor"/>
+        <stop offset=".48" stop-color="currentColor" stop-opacity=".58"/>
+        <stop offset=".56" stop-color="currentColor"/><stop offset="1" stop-color="currentColor" stop-opacity=".5"/>
+      </linearGradient>
+      <path id="wing" d="M75 26H1l12 13h63zm0 17H17l13 12h49zm2 16H35l14 11h34zm7 15H55l20 9h20z"/>
+    </defs>
+    <g fill="url(#alloy)">
+      <use href="#wing"/><use href="#wing" transform="translate(220 0) scale(-1 1)"/>
+      <path d="M110 3l42 24v45l-42 29-42-29V27z" stroke="currentColor" stroke-width="2"/>
+    </g>
+    <path d="M110 11l35 20v37l-35 24-35-24V31z" fill="#122237"/>
+    <path d="M110 16l30 17v33l-30 20-30-20V33z" stroke="currentColor" fill="currentColor" fill-opacity=".09"/>
+    <path d="M110 23l7 18 20 1-15 13 5 19-17-11-17 11 5-19-15-13 20-1z" fill="url(#alloy)" stroke="currentColor"/>
+    <path d="M110 23v27L83 42l20-1zm0 27l12 5 5 19z" fill="white" opacity=".45"/>
+  </svg>`;
+}
+
+// Keep the total in sync with the visible contributions, including rounding.
+// The final values stay available to assistive technology throughout.
+export function revealScore(dialog) {
+  const count = dialog.querySelector(".count");
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  if (motion.matches) return;
+  // Give each contribution its own turn, with a shorter stop for zeroes.
+  let end = 310;
+  const rows = Array.from(dialog.querySelectorAll(".earned"), (el) => {
+    const points = Number(el.textContent);
+    const from = end;
+    end += points ? 540 : 200;
+    el.dataset.rolling = "+0";
+    return { el, line: el.closest(".stat"), points, from, to: end };
+  });
+  const start = performance.now();
+  function tick(now) {
+    if (!dialog.open || !count.isConnected) return;
+    const elapsed = motion.matches ? end : now - start;
+    let sum = 0;
+    for (const { el, line, points, from, to } of rows) {
+      const active = elapsed >= from && elapsed < to;
+      line.classList.toggle("counting", active);
+      if (elapsed >= to) {
+        el.removeAttribute("data-rolling");
+        sum += points;
+      } else if (active) {
+        // Hold the final amount for the last quarter before moving on.
+        const t = Math.min(1, (elapsed - from) / ((to - from) * 0.75));
+        const current = Math.trunc(points * (1 - (1 - t) ** 2));
+        el.dataset.rolling = signed(current);
+        sum += current;
+      }
+    }
+    if (elapsed >= end) {
+      count.removeAttribute("data-rolling");
+      return;
+    }
+    count.dataset.rolling = sum;
+    requestAnimationFrame(tick);
+  }
+  tick(start);
+}
+
+function efficiencyPanel(r, flight, fuel) {
+  if (r.missedEfficiency === null)
+    return `
+    <div class="stats">
+      <div class="category">Efficiency</div>
+      ${row("Rounds used", loadout.rounds - flight.rounds + " / " + loadout.rounds, r.roundsBonus)}
+      ${row("Missiles used", loadout.missiles - flight.missiles + " / " + loadout.missiles, r.missileBonus)}
+      ${row("Fuel used", Math.ceil(100 - fuel) + "%", r.fuelBonus)}
+    </div>
+`;
+  const requirement = r.landed
+    ? "Destroy 3 targets before landing."
+    : r.hits >= 3
+      ? "Land the jet safely on the carrier."
+      : "Destroy 3 targets and land the jet safely.";
+  return `
+    <div class="stats locked-bonus">
+      <div class="lock-heading">
+        <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6">
+          <rect x="2.5" y="7" width="11" height="8" rx="1.6"/>
+          <path d="M5 7V4a3 3 0 0 1 6 0v3M8 10v2"/>
+        </svg>
+        Efficiency locked
+        <b>${r.missedEfficiency} ${r.missedEfficiency === 1 ? "pt" : "pts"} missed</b>
+      </div>
+      <div>${requirement}</div>
+      <div class="usage">Used · ${loadout.rounds - flight.rounds} rounds · ${loadout.missiles - flight.missiles} missiles · ${Math.ceil(100 - fuel)}% fuel</div>
+    </div>`;
+}
+
+export function debrief(flight, fuel, outcome) {
+  const r = score(flight, fuel, outcome);
+  const best = r.total > records.best;
+  records = updateRecords(records, r);
+  try {
+    localStorage.setItem(key, JSON.stringify(records));
+  } catch {
+    sessionOnly = true;
+  }
+  const medal = medals[r.medal];
+  const summary = r.total + " PTS · " + medal;
+  const goal =
+    flight.gunKills === 18 && r.landed
+      ? "Ace achieved. All 18 targets destroyed with guns!"
+      : goals[r.medal];
+  const html = `
+    <div class="award tier${r.medal}">
+      <div class="tally">
+        <div class="points" aria-label="${r.total} points" role="img"><span class="count" aria-hidden="true">${r.total}</span> <small>PTS</small></div>
+        <div class="record${best ? " new" : ""}">${best ? "New personal best" : "Best · " + records.best + " pts"}</div>
+      </div>
+      <div class="badge">${insignia(r.medal)}<div class="rank">${medal}</div></div>
+    </div>
+    <div class="stats">
+      <div class="category">Combat &amp; recovery</div>
+      ${row("Gun kills", flight.gunKills, r.gun)}
+      ${row("Missile kills", flight.missileKills, r.missile)}
+      ${row("Targets destroyed", r.hits + " / 18", r.objective)}
+      ${r.landed || r.reward ? row(r.label, "", r.reward) : ""}
+      ${r.landed ? "" : row("Aircraft lost", "", -r.lossPenalty)}
+    </div>
+    ${efficiencyPanel(r, flight, fuel)}
+    <div class="next-goal">
+      <div class="track" aria-hidden="true"><div style="width:${(100 * r.hits) / 18}%"></div></div>
+      <div class="hint">${goal}</div>
+    </div>
+    ${sessionOnly ? '<div class="hint">Records available this session only.</div>' : ""}`;
+  return { html, summary };
+}

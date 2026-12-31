@@ -148,6 +148,7 @@ window.stats=()=>[renderer.info.memory.geometries,renderer.info.memory.textures]
   assert.ok(await page.isVisible("#feed"));
   await skip(2.6);
   await shot("raft");
+  assert.match(await page.textContent("#breakdown"), /^25 PTS/);
   assert.equal(await page.evaluate(() => window.hasRaft()), true);
   await measure("Raft");
   await skip(14);
@@ -177,6 +178,7 @@ window.stats=()=>[renderer.info.memory.geometries,renderer.info.memory.textures]
   await skip(0.6);
   assert.equal(await page.textContent("#outcome strong"), "Ejection failed");
   await shot("failed");
+  assert.match(await page.textContent("#breakdown"), /^0 PTS/);
   await page.tap("#selectAircraft");
   await page.locator("nav button").nth(2).tap();
   await page.tap("#go");
@@ -196,6 +198,10 @@ window.stats=()=>[renderer.info.memory.geometries,renderer.info.memory.textures]
     await page.waitForFunction(() => window.hasModel("Detailed rescue"));
     await skip(65);
     await shot(mode);
+    const points = mode === "deck" ? 50 : 25;
+    assert.ok((await page.textContent("#breakdown")).startsWith(points + " PTS"));
+    await page.click("#breakdown");
+    assert.equal(await page.textContent(".points"), points + " PTS");
     assert.equal(await page.evaluate(() => window.hasRaft()), false);
     assert.equal(
       await page.textContent("#outcome strong"),
@@ -206,7 +212,7 @@ window.stats=()=>[renderer.info.memory.geometries,renderer.info.memory.textures]
       await page.textContent("#outcome strong"),
       await page.evaluate(() => window.stats()),
     );
-    await page.click("#again");
+    await page.click("dialog button:first-of-type");
   }
   assert.equal(downloads, 1);
   assert.deepEqual(errors, []);
