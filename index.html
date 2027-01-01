@@ -16,17 +16,21 @@
         <svg width="51" height="38" viewBox="0 0 54 38">
           <path fill="#ff6329" d="M0 4h12l15 23L42 4h12L27 38z" />
           <path fill="white" d="M18 4h18l-9 14z" /></svg
-        ><span class="brand-main">VECTOR</span><span class="brand-sub">COMBAT FLIGHT</span>
+        ><span class="brand-main">VECTOR</span
+        ><span class="brand-sub">COMBAT FLIGHT</span>
       </header>
       <section>
-        <label>SELECT AIRCRAFT</label>
+        <label>Aircraft selection</label>
         <h1></h1>
         <div id="role"></div>
         <article></article>
       </section>
       <footer>
         <div class="strip">
-          <button id="records">PILOT RECORDS ↗</button><span>01 / 03</span>
+          <div class="mission">
+            <b>Objective</b> Destroy 3 targets and land on the carrier
+          </div>
+          <button id="records">Pilot records ↗</button>
         </div>
         <nav></nav>
       </footer>
@@ -34,7 +38,10 @@
     <div id="hud" hidden>
       <button id="eject" title="Eject (E)">EJECT</button>
       <div id="rescue" hidden>
-        <div id="telemetry"><strong></strong><div></div></div>
+        <div id="telemetry">
+          <strong></strong>
+          <div></div>
+        </div>
         <div id="feed"><span></span></div>
         <div id="outcome" hidden>
           <strong role="status"></strong>
@@ -43,10 +50,51 @@
           <button id="selectAircraft">Aircraft selection</button>
         </div>
       </div>
-      <div id="status"><div id="score"></div></div>
+      <div id="status">
+        <div id="score"></div>
+        <div class="readout">
+          <span id="speed"></span> · <span id="throttle"></span>
+        </div>
+        <div class="readout">
+          <span id="altitude"></span> · <span id="climb"></span>
+        </div>
+        <div class="readout">
+          <span id="fuel"></span> · <span id="hits"></span>
+        </div>
+        <div id="ammo"></div>
+      </div>
+      <div id="heading">
+        <div id="tape"></div>
+        <strong></strong>
+      </div>
+      <div id="radar">
+        <canvas
+          width="480"
+          height="480"
+          role="img"
+          aria-label="Heading-up radar"
+        ></canvas>
+        <span></span>
+      </div>
       <div id="gain"></div>
       <div id="marks"></div>
-      <div id="cross" aria-hidden="true"></div>
+      <div id="cross" aria-hidden="true">
+        <svg viewBox="0 0 120 120" fill="none" stroke="currentColor">
+          <g id="bank">
+            <path d="M4 60H33L39 66M116 60H87L81 66" stroke-width="2.5" />
+            <path
+              d="M60 11V19M35 18L38 23M85 18L82 23M17 36L22 39M103 36L98 39"
+              stroke-width="2"
+            />
+          </g>
+          <path
+            d="M44 52A18 18 0 0 1 54 43M66 43A18 18 0 0 1 76 52M76 68A18 18 0 0 1 66 77M54 77A18 18 0 0 1 44 68"
+            stroke-width="2"
+          />
+          <path d="M60 34L56 40H64Z" fill="currentColor" />
+          <circle cx="60" cy="60" r="2" fill="currentColor" />
+        </svg>
+      </div>
       <div id="approach" hidden>
         <div><small></small><b></b></div>
         <button id="assist" hidden></button>
@@ -55,11 +103,26 @@
       <div id="guide"></div>
       <div id="pad"><div></div></div>
       <div id="touch">
-        <button data-key="KeyW">THR +</button
-        ><button data-key="KeyS">THR -</button
-        ><button data-key="KeyR">ROLL</button
-        ><button data-key="KeyM">MSL</button
-        ><button data-key="Space">GUN</button>
+        <button data-key="KeyW">THR +</button>
+        <button data-key="KeyS">THR -</button>
+        <button data-key="KeyR">ROLL</button>
+        <button class="weapon missile" data-key="KeyM" aria-label="Launch missile">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <g transform="rotate(42 24 24)">
+              <path d="M19 29V13Q19 6 24 1Q29 6 29 13V29L36 36V40L27 37H21L12 40V36Z"/>
+              <path d="M19 16H29V19H19ZM19 28H29V31H19Z" fill="#133650"/>
+              <path d="M20 39H28L24 48Z" fill="#ff9850"/>
+            </g>
+          </svg>
+        </button>
+        <button class="weapon gun" data-key="Space" aria-label="Fire gun">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <g transform="rotate(30 24 24)">
+              <path d="M6 17Q6 11 10 6Q14 11 14 17ZM20 17V12Q20 6 24 1Q28 6 28 12V17ZM34 17Q34 11 38 6Q42 11 42 17Z" fill="#ffe5ae"/>
+              <path d="M5 19H15V37H5ZM19 19H29V37H19ZM33 19H43V37H33ZM5 39H15V42H5ZM19 39H29V42H19ZM33 39H43V42H33Z"/>
+            </g>
+          </svg>
+        </button>
       </div>
     </div>
     <aside>

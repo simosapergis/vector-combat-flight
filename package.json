@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "benchmark": "node benchmark.mjs",
-    "test": "node --test escape.test.mjs scoring.test.mjs target-sites.test.mjs landing.test.mjs && node test.mjs"
+    "test": "node --test escape.test.mjs scoring.test.mjs target-sites.test.mjs landing.test.mjs radar.test.mjs && node test.mjs"
   },
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",

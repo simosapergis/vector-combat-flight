@@ -2,6 +2,7 @@ import { approach, approachCue, followApproach, landingError } from "./landing.j
 import { pickSites, sectors } from "./target-sites.js";
 import { combat, escapeOutcome, fuelBurn, loadout, newFlight, returnReserve } from "./scoring.js";
 import { debrief, logbook, revealScore } from "./debrief.js";
+import { createRadar } from "./radar.js";
 import { rescue } from "./rescue.js";
 import { effects } from "./effects.js";
 import * as T from "three";
@@ -30,7 +31,10 @@ const scene = new T.Scene(),
 const env = world(scene);
 light(preview);
 const rim = new T.DirectionalLight(0xfff4dd, 1.35);
-rim.position.set(1, 3, -4);
+rim.position.set(4, 3, 5);
+const keyLight = new T.DirectionalLight(0xffc28c, 2.2);
+keyLight.position.set(-2, 1, -3);
+preview.add(keyLight);
 preview.add(rim);
 const planes = [0, 1, 2].map(jet);
 const names = ["F-35", "Rafale", "Mirage 2000"],
@@ -41,6 +45,7 @@ const names = ["F-35", "Rafale", "Mirage 2000"],
   ],
   speeds = [310, 345, 380],
   turns = [0.61, 0.72, 0.56];
+const maxBank = 1.14;
 const shapes = [
   "M50 1L58 23 64 28 65 36 94 58 94 69 65 64 64 75 78 87 78 95 56 90 55 95 45 95 44 90 22 95 22 87 36 75 35 64 6 69 6 58 35 36 36 28 42 23Z",
   "M50 1L56 25 72 35 73 39 61 38 62 45 95 78 95 84 61 80 59 92 41 92 39 80 5 84 5 78 38 45 39 38 27 39 28 35 44 25Z",
@@ -101,13 +106,17 @@ function select(i) {
   plane.visible = true;
   plane.userData.nozzles.forEach((n) => (n.visible = false));
   $("h1").textContent = names[i].toUpperCase();
-  $("h1").style.fontSize = i === 2 ? "min(11vw,8vh)" : "";
+  $("h1").classList.toggle("long", i === 2);
   $("#role").textContent = roles[i].toUpperCase() + " FIGHTER";
-  $("article").innerHTML =
-    `<div><small>MAX SPEED</small>${speeds[i]} m/s</div><div><small>GUN</small>${loadout.rounds}</div><div><small>MISSILES</small>${loadout.missiles}</div>`;
-  $(".strip span:last-child").textContent = "0" + (i + 1) + " / 03";
+  const turnRate = Math.round(T.MathUtils.radToDeg(turns[i] * Math.sin(maxBank)));
+  $("article").innerHTML = `
+    <div><small>Max speed</small>${speeds[i]} <em>m/s</em></div>
+    <div><small>Turn rate</small>${turnRate} <em>°/s</em></div>
+    <div><small>Gun</small>${loadout.rounds}</div>
+    <div><small>Missiles</small>${loadout.missiles}</div>`;
   names.forEach((_, j) => {
     $("nav").children[j].classList.toggle("selected", j === i);
+    $("nav").children[j].setAttribute("aria-pressed", j === i);
     $("nav").children[j].onclick = () => select(j);
   });
 }
@@ -145,8 +154,8 @@ function resize() {
   show.setViewOffset(
     width,
     height,
-    width * (aspect <= 1 ? 0 : -0.152),
-    height * (aspect <= 1 ? -0.024 : 0.054),
+    width * (aspect <= 1 ? 0 : -0.18),
+    height * (aspect <= 1 ? -0.024 : 0.065),
     width,
     height,
   );
@@ -204,12 +213,14 @@ $("#full").onclick = () =>
     ? document.exitFullscreen()
     : document.documentElement.requestFullscreen?.();
 if (!document.fullscreenEnabled) $("#full").hidden = true;
+const weaponTaps = new Set();
 const keys = new Set(),
   dialog = $("dialog");
 let stickX = 0,
   stickY = 0;
 function clear() {
   keys.clear();
+  weaponTaps.clear();
   stickX = stickY = 0;
   $("#pad div").style.transform = "none";
 }
@@ -254,8 +265,8 @@ $("#help").onclick = () =>
   modal(
     "Flight controls",
     `<p>← → or A D · Bank and turn<br>↑ ↓ · Nose up / down<br>W S · Increase / decrease throttle<br>R · 360° roll &nbsp; C · Change view<br>E · Eject once · Automatic parachute<br>← → Steer · ↑ Glide · ↓ Brake<br>Space · Gun &nbsp; M · Missile &nbsp; Esc · Pause</p>
-<p>On touchscreens steer with the left stick. Push up to climb. Hold GUN to fire. Center an orange target until it turns green for weapon assist.</p>
-<p>GUN + MSL means both weapons can reach (1,800 m). MSL ONLY means use missiles or close in. Gun kills earn 50 points, missile kills 25. Destroy 3 targets for Bronze. Land the jet with 3, 10 or 18 kills for Silver, Gold or Ace. Save ammo and fuel for landing bonuses.</p><p>Launch is automatic. Follow the ship marker and turn toward the carrier from either end, about 1.5 km out over water. Tap Land assist or press L to guide the jet to touchdown. Steer or adjust throttle to take over. A safe landing earns 150 points, or 50 if you used assist at any time this flight. Flying manually? Aim for 85 m/s, follow the yellow line and descend gently with wings level.</p>`,
+<p>On touchscreens steer with the left stick. Push up to climb. Tap the missile to launch it. Hold the three rounds to fire the gun. Center an orange target until it turns green for weapon assist.</p>
+<p>The radar points forward. Orange squares mark targets, green marks your lock, and the blue bar shows the carrier. The outer ring shows the displayed range.</p><p>GUN + MSL means both weapons can reach (1,800 m). MSL ONLY means use missiles or close in. Gun kills earn 50 points, missile kills 25. Destroy 3 targets for Bronze. Land the jet with 3, 10 or 18 kills for Silver, Gold or Ace. Save ammo and fuel for landing bonuses.</p><p>Launch is automatic. Follow the ship marker and turn toward the carrier from either end, about 1.5 km out over water. Tap Land assist or press L to guide the jet to touchdown. Steer or adjust throttle to take over. A safe landing earns 150 points, or 50 if you used assist at any time this flight. Flying manually? Aim for 85 m/s, follow the yellow line and descend gently with wings level.</p>`,
   );
 $("#cam").onclick = () => {
   if (recovery) recovery.changeView();
@@ -288,6 +299,8 @@ for (let b of document.querySelectorAll("[data-key]")) {
   b.onpointerdown = (e) => {
     b.setPointerCapture(e.pointerId);
     press(b.dataset.key);
+    // A quick touch can start and end between two flight frames.
+    if (b.classList.contains("weapon")) weaponTaps.add(b.dataset.key);
     b.classList.add("active");
   };
   b.onlostpointercapture = () => {
@@ -496,16 +509,17 @@ function weapons(dt) {
     }
   gunTimer -= dt;
   missileTimer -= dt;
-  if (keys.has("Space") && gunTimer <= 0 && flight.rounds) {
+  if ((keys.has("Space") || weaponTaps.has("Space")) && gunTimer <= 0 && flight.rounds) {
     flight.rounds--;
     gunTimer = 0.075;
     shoot(false, lock && p.distanceTo(lock.g.position) <= gunRange ? lock : null);
   }
-  if (keys.has("KeyM") && missileTimer <= 0 && flight.missiles) {
+  if ((keys.has("KeyM") || weaponTaps.has("KeyM")) && missileTimer <= 0 && flight.missiles) {
     flight.missiles--;
     missileTimer = 0.75;
     shoot(true, lock);
   }
+  weaponTaps.clear();
   for (let i = shots.length - 1; i >= 0; i--) {
     let o = shots[i],
       m = o.mesh;
@@ -599,18 +613,27 @@ for (let i = -1; i <= 1; i++) {
     map.needsUpdate = true;
   });
 }
-const statusPanel = $("#status");
+const hud = $("#hud");
+const radar = createRadar($("#radar canvas"), $("#radar span"));
+const tape = $("#tape");
+const tickWidth = 16;
+tape.style.setProperty("--tick", tickWidth + "px");
+const headingLabel = $("#heading strong");
+const bankIndicator = $("#bank");
+const cross = $("#cross");
+const cardinals = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+for (let degrees = -90; degrees <= 450; degrees += 5) {
+  const tick = document.createElement("span");
+  tick.textContent = degrees % 45 ? "" : cardinals[((degrees + 360) % 360) / 45];
+  tape.append(tick);
+}
 const guide = $("#guide");
 const warning = $("#warn");
 // Match the touch control breakpoint in style.css without forcing layout.
 const touchControls = matchMedia("(pointer: coarse), (max-width: 900px)");
-const statusRows = Array.from({ length: 3 }, () => {
-  const row = document.createTextNode("");
-  statusPanel.append(row, document.createElement("br"));
-  return row;
-});
-const ammo = document.createElement("span");
-statusPanel.append(ammo);
+const speedLabel = $("#speed"), throttleLabel = $("#throttle");
+const altitudeLabel = $("#altitude"), climbLabel = $("#climb");
+const fuelLabel = $("#fuel"), hitsLabel = $("#hits"), ammo = $("#ammo");
 const scoreLine = $("#score"), gain = $("#gain");
 let gainUntil = 0;
 
@@ -619,7 +642,7 @@ function setText(node, text) {
 }
 
 const hudControls = document.querySelectorAll(
-  "#status, #guide, #warn, #approach, #gain, #pad, #touch, aside, #marks span:first-child",
+  "#status, #heading, #radar, #cross, #eject, #guide, #warn, #approach, #gain, #pad, #touch, aside, #marks span:first-child",
 );
 function keepTargetsClear(lock) {
   // Measure once, then give the locked and nearest targets first choice of space.
@@ -701,7 +724,7 @@ function fly(dt) {
       -1,
       1,
     );
-    bank = T.MathUtils.damp(bank, -steer * 1.14, 4, dt);
+    bank = T.MathUtils.damp(bank, -steer * maxBank, 4, dt);
     yaw += Math.sin(bank) * turns[k] * dt;
     let pull = clamp(axis("ArrowUp", "ArrowDown") + stickY, -1, 1);
     pitch = clamp(pitch + pull * dt * 0.67, -1.22, 1.22);
@@ -789,18 +812,29 @@ function fly(dt) {
             : low
               ? "LOW FUEL · RETURN TO BASE"
               : "";
+  warning.classList.toggle("launch", auto);
   if (msg !== warning.textContent) {
     warning.textContent = msg;
     if (msg && !auto) beep(800);
   }
-  setText(
-    statusRows[0],
-    `SPD ${Math.round(speed)} m/s · THR ${Math.round(throttle * 100)}%`,
-  );
-  setText(statusRows[1], `ALT ${Math.round(p.y)} m · VS ${Math.round(dy)} m/s`);
+  hud.classList.toggle("cockpit", cockpit);
+  const heading = ((-T.MathUtils.radToDeg(yaw) % 360) + 360) % 360;
+  setText(headingLabel, String(Math.round(heading) % 360).padStart(3, "0") + "°");
+  tape.style.transform = `translateX(-${((heading + 90) / 5 + 0.5) * tickWidth}px)`;
+  bankIndicator.style.transform = `rotate(${bank - roll}rad)`;
+  cross.classList.toggle("locked", !!lock?.g.visible);
+  radar(p, yaw, targets, lock, home, low, t);
+
+  setText(speedLabel, `SPD ${Math.round(speed)} m/s`);
+  setText(throttleLabel, `THR ${Math.round(throttle * 100)}%`);
+  setText(altitudeLabel, `ALT ${Math.round(p.y)} m`);
+  setText(climbLabel, `VS ${Math.round(dy)} m/s`);
+  fuelLabel.classList.toggle("low", low);
+  fuelLabel.style.setProperty("--fuel", Math.ceil(fuel) + "%");
   const {hits,points} = combat(flight);
   setText(scoreLine, points + " PTS · " + (hits >= 3 ? "BRONZE" : hits + "/3 BRONZE"));
-  setText(statusRows[2], `FUEL ${Math.ceil(fuel)}% · HIT ${hits}/18`);
+  setText(fuelLabel, `FUEL ${Math.ceil(fuel)}%`);
+  setText(hitsLabel, `HIT ${hits}/18`);
   setText(ammo, `GUN ${flight.rounds} · MSL ${flight.missiles}`);
   if (t >= gainUntil && gain.textContent) gain.textContent = "";
   setText(
@@ -815,9 +849,7 @@ function fly(dt) {
       ? !touchControls.matches
         ? "ARROWS Fly · W/S Throttle · R Roll · SPACE Gun · M Missile · C View"
         : "Stick to fly · Center targets for lock"
-      : "HDG " +
-          (((Math.round((-yaw * 180) / Math.PI) % 360) + 360) % 360) +
-          "° · SHIP " +
+      : "SHIP " +
           Math.round(p.distanceTo(home)) +
           " m · " +
           (cockpit ? "COCKPIT" : "CHASE"),
@@ -851,16 +883,16 @@ function frame(now) {
     camera.position.set(0, 540, 1700);
     camera.rotation.set(-0.14, -0.095, -0.055);
     show.position
-      .set(-1, 0.58, -0.73)
+      .set(-1, 0.65, -0.82)
       .normalize()
       .multiplyScalar(
-        Math.max(aspect <= 1 ? 35 : 39, (aspect <= 1 ? 35 : 39) / aspect),
+        aspect <= 1 ? 36 / aspect : Math.max(35, 50 / aspect),
       );
     show.lookAt(0, 0, 0);
     plane.rotation.set(
-      0.045,
-      -0.03 + 0.08 * Math.sin(t * 0.38),
-      0.08 * Math.sin(t * 0.57),
+      0.11,
+      -0.04 + 0.065 * Math.sin(t * 0.38),
+      -0.06 + 0.05 * Math.sin(t * 0.57),
     );
   }
   render();

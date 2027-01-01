@@ -47,6 +47,14 @@ try {
     await p.waitForFunction(() =>
       document.querySelector("#status").textContent.includes("GUN 600 · MSL 24"),
     );
+    if (i === 0) {
+      await p.getByRole("button", { name: "Launch missile" }).tap();
+      await p.getByRole("button", { name: "Fire gun" }).tap();
+      await p.waitForFunction(() => {
+        const ammo = document.querySelector("#ammo").textContent;
+        return /GUN 59[0-9] · MSL 23/.test(ammo);
+      });
+    }
     await p.tap("#help");
     await p.tap("dialog button:last-of-type");
     console.log(name, "passed");
