@@ -12,7 +12,7 @@ if (output) await mkdir(output, { recursive: true });
 // fixed-step simulation so these counts never depend on browser refresh rate.
 function installProbe() {
   const carrier = scene.children.find(
-    (o) => o.children[0]?.geometry?.parameters.width === 66,
+    (o) => o.name === "carrier",
   );
   const panels = pit.children.filter((o) => o.material.map?.isCanvasTexture);
   const versions = () => panels.map((o) => o.material.map.version);
