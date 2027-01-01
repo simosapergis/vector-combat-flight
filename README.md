@@ -132,6 +132,22 @@ The debrief shows resources used alongside points for what remains.
 If the bonus is locked, the card explains the missing requirement and shows the points those unused resources were worth when the flight ended.
 Missed points are informational and never deducted from the score.
 
+### Mission speed bonus
+
+Destroy all 18 targets and land safely, manually or with Land assist, to earn the fastest qualifying bonus.
+The clock measures active flight time from catapult launch to touchdown and stops while paused.
+
+| Completion time | Points |
+| --- | ---: |
+| Under 3 minutes | +300 |
+| 3 to under 4 minutes | +200 |
+| 4 to under 5 minutes | +100 |
+| 5 to under 6 minutes | +50 |
+| 6 minutes or longer | 0 |
+
+The game saves your fastest Ace time for each aircraft to the hundredth of a second, even for flights over six minutes.
+Open **Pilot records** to compare times.
+
 ## Medals
 
 The flight awards the highest qualifying medal.

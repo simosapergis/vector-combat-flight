@@ -30,13 +30,50 @@ try {
  };
  window.landTest = (hits, landed = true) => {
    Object.assign(flight, {gunKills:hits,rounds:600-hits*4});
+   if (hits === 18 && landed) {
+     launch = 179.96;
+     p.set(0,14.05,140);
+     pitch = -.06;
+     yaw = bank = 0;
+     throttle = 80 / speeds[k];
+     speed = 80;
+     fuel = 30.1;
+     fly(.03);
+     return;
+   }
    fuel=30;
    finish(landed ? "Safe touchdown." : "Water impact", landed);
  };`,
     });
   });
+  await p.addInitScript(() => {
+    if (!localStorage.getItem("vector.records.v1")) {
+      localStorage.setItem(
+        "vector.records.v1",
+        JSON.stringify({
+          best: 500,
+          targets: 6,
+          medal: 2,
+          landings: 1,
+          flights: 4,
+        }),
+      );
+    }
+  });
   await p.goto(process.env.GAME_URL || server.resolvedUrls.local[0]);
   await p.tap("#go");
+  await p.waitForFunction(
+    () => document.querySelector("#timer").textContent === "00:01",
+  );
+  await p.tap("#help");
+  const pausedTime = await p.textContent("#timer");
+  await p.waitForTimeout(1100);
+  assert.equal(await p.textContent("#timer"), pausedTime);
+  await p.tap("dialog button");
+  await p.waitForFunction(
+    (time) => document.querySelector("#timer").textContent !== time,
+    pausedTime,
+  );
   const land = (hits) => p.evaluate((n) => window.landTest(n), hits);
   await p.waitForFunction(() =>
     document.querySelector("#status").textContent.includes("GUN"),
@@ -151,9 +188,15 @@ try {
   );
   assert.equal(await p.locator("[data-rolling]").count(), 0);
   assert.match(await p.textContent(".hint"), /All 18/);
-  assert.equal(await p.textContent(".points"), "1159 PTS");
+  assert.equal(await p.textContent(".points"), "1459 PTS");
+  assert.match(await p.textContent(".hint"), /New F-35 best time/);
+  assert.match(
+    await p.textContent(".stats + .stats"),
+    /Speed bonus02:59.99\+300/,
+  );
   await p.screenshot({ path: "/tmp/new-award-ace.png" });
   await p.tap("dialog button");
+  assert.equal(await p.textContent("#timer"), "00:00");
   await p.evaluate(() => window.splashdownTest());
   assert.equal(await p.textContent(".points"), "250 PTS");
   console.log(await p.locator(".stats").last().innerText());
@@ -189,6 +232,13 @@ try {
   assert.match(
     await p.textContent(".locked-bonus"),
     /Destroy 3 targets and land the jet safely/,
+  );
+  await p.reload();
+  await p.tap("#records");
+  assert.match(await p.textContent(".logbook"), /Completed flights10/);
+  assert.match(
+    await p.textContent(".logbook"),
+    /F-3502:59.99RafaleNo time yet/,
   );
   assert.deepEqual(errors, []);
 } finally {

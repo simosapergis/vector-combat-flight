@@ -139,3 +139,47 @@ test("Only locked efficiency reports missed points, even when the value is zero"
     null,
   );
 });
+
+test("Ace speed tiers are exclusive and require a safe jet landing", () => {
+  const ace = { ...newFlight(), gunKills: 18 };
+  const base = score(ace, 25, "landed").total;
+  for (const [time, bonus] of [
+    [17999, 300],
+    [18000, 200],
+    [23999, 200],
+    [24000, 100],
+    [29999, 100],
+    [30000, 50],
+    [35999, 50],
+    [36000, 0],
+  ]) {
+    const result = score(ace, 25, "landed", time);
+    assert.equal(result.speedBonus, bonus);
+    assert.equal(result.total, base + bonus);
+    assert.equal(result.aceTime, time);
+  }
+  for (const outcome of ["lost", "survived", "precision", "failed"]) {
+    assert.equal(score(ace, 25, outcome, 12000).aceTime, null);
+  }
+  assert.equal(score(flight, 25, "landed", 12000).speedBonus, 0);
+  assert.equal(
+    score({ ...ace, usedAssist: true }, 25, "landed", 12000).speedBonus,
+    300,
+  );
+});
+
+test("old records gain independent best times, including runs beyond six minutes", () => {
+  const ace = { ...newFlight(), missileKills: 18 };
+  let records = { best: 2000, targets: 18, medal: 4, flights: 4, landings: 2 };
+  for (const [plane, time] of [
+    ["F-35", 23000],
+    ["Rafale", 37000],
+    ["F-35", 21000],
+    ["F-35", 25000],
+  ]) {
+    records = updateRecords(records, score(ace, 20, "landed", time), plane);
+  }
+  records = updateRecords(records, score(ace, 20, "lost", 9000), "F-35");
+  assert.deepEqual(records.times, { "F-35": 21000, Rafale: 37000 });
+  assert.equal(records.best, 2000);
+});

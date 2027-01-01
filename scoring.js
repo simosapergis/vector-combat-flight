@@ -1,3 +1,19 @@
+export const aircraft = ["F-35", "Rafale", "Mirage 2000"];
+export const speedTiers = [
+  { minutes: 3, points: 300 },
+  { minutes: 4, points: 200 },
+  { minutes: 5, points: 100 },
+  { minutes: 6, points: 50 },
+];
+
+export function formatTime(centiseconds, showFraction = true) {
+  const pad = (value) => String(value).padStart(2, "0");
+  const minutes = Math.floor(centiseconds / 6000);
+  const seconds = Math.floor(centiseconds / 100) % 60;
+  const fraction = showFraction ? "." + pad(centiseconds % 100) : "";
+  return pad(minutes) + ":" + pad(seconds) + fraction;
+}
+
 export const loadout = { rounds: 600, missiles: 24 };
 export const medals = ["No medal", "Bronze", "Silver", "Gold", "Ace"];
 export const goals = [
@@ -41,7 +57,7 @@ const outcomes = {
   lost: ["Aircraft lost", 0],
 };
 
-export function score(flight, fuel, outcome) {
+export function score(flight, fuel, outcome, elapsed = 0) {
   const result = combat(flight);
   const landed = outcome === "landed";
   const [label, reward] =
@@ -58,6 +74,15 @@ export function score(flight, fuel, outcome) {
         : result.hits >= 10
           ? 3
           : 2;
+  const aceTime =
+    landed && result.hits === 18 && Number.isSafeInteger(elapsed) && elapsed > 0
+      ? elapsed
+      : null;
+  const speedBonus =
+    aceTime === null
+      ? 0
+      : (speedTiers.find(({ minutes }) => aceTime < minutes * 6000)?.points ??
+        0);
   const roundsValue = Math.floor(flight.rounds / 25);
   const missileValue = flight.missiles * 2;
   const fuelValue = Math.floor(fuel / 2);
@@ -66,6 +91,8 @@ export function score(flight, fuel, outcome) {
   const fuelBonus = eligible ? fuelValue : 0;
   return {
     ...result,
+    aceTime,
+    speedBonus,
     label,
     reward,
     lossPenalty,
@@ -81,16 +108,26 @@ export function score(flight, fuel, outcome) {
       reward +
       roundsBonus +
       missileBonus +
-      fuelBonus,
+      fuelBonus +
+      speedBonus,
   };
 }
 
-export function updateRecords(previous, result) {
-  return {
+export function updateRecords(previous, result, plane) {
+  const records = {
+    ...previous,
     best: Math.max(previous.best, result.total),
     medal: Math.max(previous.medal, result.medal),
     targets: Math.max(previous.targets, result.hits),
     landings: previous.landings + Number(result.landed),
     flights: previous.flights + 1,
   };
+  if (result.aceTime && aircraft.includes(plane)) {
+    const best = previous.times?.[plane] ?? Infinity;
+    records.times = {
+      ...previous.times,
+      [plane]: Math.min(best, result.aceTime),
+    };
+  }
+  return records;
 }

@@ -35,13 +35,17 @@ function installProbe() {
       cockpit = true;
     }
     const before = versions();
-    let status = 0,
+    let clockUpdates = 0,
+      status = 0,
       guide = 0;
     for (let i = window.previousStep || 0; i < step; i++) {
       t += 1 / 60;
       fly(1 / 60);
       const changes = observer.takeRecords();
-      if (changes.some((m) => $("#status").contains(m.target))) status++;
+      // The clock ticks every second even when all other instruments are steady.
+      if (changes.some((m) => timer.contains(m.target))) clockUpdates++;
+      if (changes.some((m) => $("#status").contains(m.target) && !timer.contains(m.target)))
+        status++;
       if (changes.some((m) => $("#guide").contains(m.target))) guide++;
     }
     window.previousStep = step;
@@ -57,6 +61,7 @@ function installProbe() {
       carrier: calls - other,
       triangles,
       status,
+      clockUpdates,
       guide,
       redraws: versions().map((v, i) => v - before[i]),
     };
@@ -149,6 +154,7 @@ try {
       assert(results[0].carrier <= 11);
       assert.equal(results[1].guide, 0);
       assert(results.at(-1).status < 10);
+      assert.equal(results.at(-1).clockUpdates, 10);
       assert.deepEqual(results.at(-1).redraws, [1, 0, 3]);
       assert.deepEqual(await page.evaluate(() => window.checkBars()), [0, 1]);
     }

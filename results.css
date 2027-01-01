@@ -577,3 +577,22 @@
     font-size: 12px;
   }
 }
+
+@media (min-width: 540px) and (max-height: 480px) {
+  dialog:has(.logbook) {
+    width: min(660px, 94%);
+    padding: 12px 18px;
+  }
+  .logbook {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 24px;
+  }
+  .logbook .stats {
+    margin-top: 6px;
+    padding-top: 6px;
+  }
+  .logbook + .hint {
+    margin: 4px 0;
+  }
+}

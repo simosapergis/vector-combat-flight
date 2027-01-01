@@ -1,6 +1,6 @@
 import { approach, approachCue, followApproach, landingError } from "./landing.js";
 import { pickSites, sectors } from "./target-sites.js";
-import { combat, escapeOutcome, fuelBurn, loadout, newFlight, returnReserve } from "./scoring.js";
+import { aircraft as names, formatTime, speedTiers, combat, escapeOutcome, fuelBurn, loadout, newFlight, returnReserve } from "./scoring.js";
 import { debrief, logbook, revealScore } from "./debrief.js";
 import { createRadar } from "./radar.js";
 import { rescue } from "./rescue.js";
@@ -37,14 +37,13 @@ keyLight.position.set(-2, 1, -3);
 preview.add(keyLight);
 preview.add(rim);
 const planes = [0, 1, 2].map(jet);
-const names = ["F-35", "Rafale", "Mirage 2000"],
-  roles = [
-    "Stealth multirole",
-    "Twin-engine multirole",
-    "Delta-wing interceptor",
-  ],
-  speeds = [310, 345, 380],
-  turns = [0.61, 0.72, 0.56];
+const roles = [
+  "Stealth multirole",
+  "Twin-engine multirole",
+  "Delta-wing interceptor",
+];
+const speeds = [310, 345, 380];
+const turns = [0.61, 0.72, 0.56];
 const maxBank = 1.14;
 const shapes = [
   "M50 1L58 23 64 28 65 36 94 58 94 69 65 64 64 75 78 87 78 95 56 90 55 95 45 95 44 90 22 95 22 87 36 75 35 64 6 69 6 58 35 36 36 28 42 23Z",
@@ -266,7 +265,10 @@ $("#help").onclick = () =>
     "Flight controls",
     `<p>← → or A D · Bank and turn<br>↑ ↓ · Nose up / down<br>W S · Increase / decrease throttle<br>R · 360° roll &nbsp; C · Change view<br>E · Eject once · Automatic parachute<br>← → Steer · ↑ Glide · ↓ Brake<br>Space · Gun &nbsp; M · Missile &nbsp; Esc · Pause</p>
 <p>On touchscreens steer with the left stick. Push up to climb. Tap the missile to launch it. Hold the three rounds to fire the gun. Center an orange target until it turns green for weapon assist.</p>
-<p>The radar points forward. Orange squares mark targets, green marks your lock, and the blue bar shows the carrier. The outer ring shows the displayed range.</p><p>GUN + MSL means both weapons can reach (1,800 m). MSL ONLY means use missiles or close in. Gun kills earn 50 points, missile kills 25. Destroy 3 targets for Bronze. Land the jet with 3, 10 or 18 kills for Silver, Gold or Ace. Save ammo and fuel for landing bonuses.</p><p>Launch is automatic. Follow the ship marker and turn toward the carrier from either end, about 1.5 km out over water. Tap Land assist or press L to guide the jet to touchdown. Steer or adjust throttle to take over. A safe landing earns 150 points, or 50 if you used assist at any time this flight. Flying manually? Aim for 85 m/s, follow the yellow line and descend gently with wings level.</p>`,
+<p>The radar points forward. Orange squares mark targets, green marks your lock, and the blue bar shows the carrier. The outer ring shows the displayed range.</p><p>GUN + MSL means both weapons can reach (1,800 m). MSL ONLY means use missiles or close in. Gun kills earn 50 points, missile kills 25. Destroy 3 targets for Bronze. Land the jet with 3, 10 or 18 kills for Silver, Gold or Ace. Save ammo and fuel for landing bonuses.</p>
+<p><b>Mission speed bonus</b> · Destroy all 18 targets and land safely. The clock runs from catapult launch to touchdown and stops while paused. Only the fastest qualifying tier counts.</p>
+<p>${speedTiers.map(({ minutes, points }) => "Under " + minutes + " min · +" + points + " pts").join("<br>")}</p>
+<p>Launch is automatic. Follow the ship marker and turn toward the carrier from either end, about 1.5 km out over water. Tap Land assist or press L to guide the jet to touchdown. Steer or adjust throttle to take over. A safe landing earns 150 points, or 50 if you used assist at any time this flight. Flying manually? Aim for 85 m/s, follow the yellow line and descend gently with wings level.</p>`,
   );
 $("#cam").onclick = () => {
   if (recovery) recovery.changeView();
@@ -404,6 +406,8 @@ function start() {
   pitchRate = bankRate = 0;
   throttle = 0.56;
   flight = newFlight();
+  displayedSeconds = 0;
+  setText(timer, "00:00");
   gain.textContent = "";
   gainUntil = 0;
   fuel = 100;
@@ -421,7 +425,7 @@ function finish(msg, ok = false) {
   beep(ok ? 760 : 100, 0.7);
   modal(
     ok ? "Landing complete" : "Aircraft lost",
-    '<div class="reason">' + msg + "</div>" + debrief(flight, fuel, ok ? "landed" : "lost").html,
+    '<div class="reason">' + msg + "</div>" + debrief(flight, fuel, ok ? "landed" : "lost", names[k], missionTime()).html,
     true,
   );
 }
@@ -634,6 +638,12 @@ const touchControls = matchMedia("(pointer: coarse), (max-width: 900px)");
 const speedLabel = $("#speed"), throttleLabel = $("#throttle");
 const altitudeLabel = $("#altitude"), climbLabel = $("#climb");
 const fuelLabel = $("#fuel"), hitsLabel = $("#hits"), ammo = $("#ammo");
+const timer = $("#timer");
+let displayedSeconds = 0;
+function missionTime() {
+  // Ignore tiny floating-point errors when accumulated frames reach a boundary.
+  return Math.floor(launch * 100 + 1e-7);
+}
 const scoreLine = $("#score"), gain = $("#gain");
 let gainUntil = 0;
 
@@ -698,6 +708,11 @@ function mark(el, pos, isBase, locked) {
 function fly(dt) {
   let axis = (a, b) => Number(keys.has(a)) - Number(keys.has(b));
   launch += dt;
+  const seconds = Math.floor(missionTime() / 100);
+  if (seconds !== displayedSeconds) {
+    displayedSeconds = seconds;
+    setText(timer, formatTime(seconds * 100, false));
+  }
   const priorPitch = pitch, priorBank = bank;
   let auto = launch < 3;
   if (!fuel) assisting = false;

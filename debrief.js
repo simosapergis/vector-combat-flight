@@ -1,4 +1,12 @@
-import { loadout, medals, goals, score, updateRecords } from "./scoring.js";
+import {
+  aircraft,
+  formatTime,
+  loadout,
+  medals,
+  goals,
+  score,
+  updateRecords,
+} from "./scoring.js";
 
 const key = "vector.records.v1";
 let records = { best: 0, medal: 0, targets: 0, landings: 0, flights: 0 };
@@ -17,6 +25,14 @@ try {
 } catch {
   // Private browsing or a damaged save must not block takeoff.
 }
+
+// Older logbooks only have score and medal records.
+records.times = Object.fromEntries(
+  aircraft.flatMap((plane) => {
+    const time = records.times?.[plane];
+    return Number.isSafeInteger(time) && time > 0 ? [[plane, time]] : [];
+  }),
+);
 
 function signed(points) {
   return points < 0 ? String(points) : "+" + points;
@@ -38,13 +54,24 @@ function row(name, value, points) {
 
 export function logbook() {
   return (
-    '<div class="stats">' +
+    '<div class="logbook"><div class="stats">' +
     row("Best score", records.best + " pts") +
     row("Highest medal", medals[records.medal]) +
     row("Most targets", records.targets + " / 18") +
     row("Safe jet landings", records.landings) +
     row("Completed flights", records.flights) +
-    "</div>" +
+    '</div><div class="stats"><div class="category">Fastest Ace flights</div>' +
+    aircraft
+      .map((plane) =>
+        row(
+          plane,
+          records.times[plane]
+            ? formatTime(records.times[plane])
+            : "No time yet",
+        ),
+      )
+      .join("") +
+    "</div></div>" +
     '<p class="hint">' +
     (sessionOnly
       ? "Records available this session only."
@@ -128,6 +155,7 @@ function efficiencyPanel(r, flight, fuel) {
       ${row("Rounds used", loadout.rounds - flight.rounds + " / " + loadout.rounds, r.roundsBonus)}
       ${row("Missiles used", loadout.missiles - flight.missiles + " / " + loadout.missiles, r.missileBonus)}
       ${row("Fuel used", Math.ceil(100 - fuel) + "%", r.fuelBonus)}
+      ${r.aceTime ? row("Speed bonus", formatTime(r.aceTime), r.speedBonus) : ""}
     </div>
 `;
   const requirement = r.landed
@@ -150,10 +178,11 @@ function efficiencyPanel(r, flight, fuel) {
     </div>`;
 }
 
-export function debrief(flight, fuel, outcome) {
-  const r = score(flight, fuel, outcome);
+export function debrief(flight, fuel, outcome, plane, elapsed) {
+  const r = score(flight, fuel, outcome, elapsed);
+  const fastest = r.aceTime && r.aceTime < (records.times[plane] ?? Infinity);
   const best = r.total > records.best;
-  records = updateRecords(records, r);
+  records = updateRecords(records, r, plane);
   try {
     localStorage.setItem(key, JSON.stringify(records));
   } catch {
@@ -184,7 +213,7 @@ export function debrief(flight, fuel, outcome) {
     ${efficiencyPanel(r, flight, fuel)}
     <div class="next-goal">
       <div class="track" aria-hidden="true"><div style="width:${(100 * r.hits) / 18}%"></div></div>
-      <div class="hint">${goal}</div>
+      <div class="hint${fastest ? " record new" : ""}">${fastest ? "All 18 · New " + plane + " best time!" : goal}</div>
     </div>
     ${sessionOnly ? '<div class="hint">Records available this session only.</div>' : ""}`;
   return { html, summary };

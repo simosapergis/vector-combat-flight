@@ -298,7 +298,30 @@ h2 {
   padding-bottom: 5px;
 }
 #fuel.low { color: #ffc55c; }
-#ammo { margin-top: 4px; }
+.stores {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 4px;
+  white-space: nowrap;
+}
+#timer {
+  color: #ffce83;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .3px;
+}
+#timer::before {
+  content: "";
+  display: inline-block;
+  width: .62em;
+  height: .62em;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: linear-gradient(currentColor, currentColor) 50% 25% / 1px 40% no-repeat,
+              linear-gradient(currentColor, currentColor) 75% 50% / 40% 1px no-repeat;
+  margin-right: .25em;
+}
+
 #heading {
   top: 4%;
   left: 50%;
@@ -828,7 +851,7 @@ h2 {
 @media (max-width: 360px) {
   #hud { --sight: 66px; }
   #heading { width: 36%; }
-  #status { width: 145px; }
+  #status { width: 156px; }
   #pad { width: 102px; height: 102px; }
   .mission { font-size: 12px; }
   #records { font-size: 10px; padding: 0 6px; }
