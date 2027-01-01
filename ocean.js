@@ -119,7 +119,8 @@ export function ocean(height) {
       float shore=depth+chop.z*29.+ripple.z*14.;
       float wash=.5+.5*cos(.32*shore-time*1.7);
       foam+= (1.-smoothstep(0.,44.,shore))*(.48+.38*wash+.65*crest);
-      vec2 hull=abs(p)-vec2(33.,185.);
+      float beam=26.-24.*clamp((-p.y-95.)/94.,0.,1.);
+      vec2 hull=abs(p)-vec2(beam,189.);
       float hullDist=length(max(hull,0.));
       c*=.64+.36*smoothstep(0.,32.,hullDist);
       foam+=(1.-smoothstep(1.,18.,hullDist))*(.56+ripple.z+fine.z);
