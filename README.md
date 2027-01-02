@@ -57,6 +57,11 @@ A ridge can still block a shot from behind a target.
 
 ## Controls
 
+After launch, hold Up or Down to change the nose angle, then release to hold it.
+The nose keeps moving briefly, so ease off just before reaching the angle you want.
+To level out, tap the opposite direction until vertical speed is near zero.
+At a fixed throttle, climbing costs airspeed and diving adds it, up to the aircraft's speed limit.
+
 | Action | Keyboard | Touch |
 | --- | --- | --- |
 | Pitch and bank | Arrow keys, or A/D to bank | Stick |

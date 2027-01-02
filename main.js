@@ -76,6 +76,9 @@ assistButton.onclick = () => {
   clear();
 };
 let pitchRate = 0, bankRate = 0;
+let manualPitchRate = 0;
+const gravity = 9.81;
+const pitchLimit = 1.22;
 let k = 0,
   plane,
   playing = false,
@@ -425,7 +428,7 @@ function start() {
     gunTimer =
     missileTimer =
       0;
-  pitchRate = bankRate = 0;
+  manualPitchRate = pitchRate = bankRate = 0;
   throttle = 0.56;
   flight = newFlight(canyon);
   $("#positions").hidden = !canyon;
@@ -757,9 +760,12 @@ function fly(dt) {
   const priorPitch = pitch, priorBank = bank;
   let auto = launch < 3;
   if (!fuel) assisting = false;
+  if (auto || assisting) manualPitchRate = 0;
   if (auto) {
     speed = launch * 55;
-    pitch = Math.max(0, launch - 2) * 0.24;
+    // Complete the climb before handing off to manual pitch control.
+    const climb = clamp((launch - 1.6) / 1.4, 0, 1);
+    pitch = 0.32 * Math.sin(Math.PI * climb) ** 2;
   } else if (assisting) {
     const next = followApproach(approach(p, yaw, speed), p.y, speed, speeds[k], dt);
     throttle = next.throttle;
@@ -782,9 +788,16 @@ function fly(dt) {
     );
     bank = T.MathUtils.damp(bank, -steer * maxBank, 4, dt);
     yaw += Math.sin(bank) * turns[k] * dt;
-    let pull = clamp(axis("ArrowUp", "ArrowDown") + stickY, -1, 1);
-    pitch = clamp(pitch + pull * dt * 0.67, -1.22, 1.22);
-    if (!pull) pitch = T.MathUtils.damp(pitch, 0, 1.65, dt);
+    const pull = clamp(axis("ArrowUp", "ArrowDown") + stickY, -1, 1);
+    // Integrate an exponentially damped pitch rate, preserving attitude on release.
+    const targetRate = pull * 0.67;
+    const nextRate = T.MathUtils.damp(manualPitchRate, targetRate, 14, dt);
+    const step = targetRate * dt + (manualPitchRate - nextRate) / 14;
+    pitch = clamp(pitch + step, -pitchLimit, pitchLimit);
+    manualPitchRate = Math.abs(pitch) === pitchLimit ? 0 : nextRate;
+
+    // Gravity trades airspeed for altitude in climbs and reverses in dives.
+    speed = clamp(speed - gravity * Math.sin(pitch) * dt, 0, speeds[k]);
     if (roll) {
       roll += dt * 4.5;
       if (roll >= Math.PI * 2) roll = 0;

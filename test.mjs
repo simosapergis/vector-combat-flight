@@ -5,6 +5,7 @@ const server = await createServer({
 try {
   await server.listen();
   process.env.GAME_URL = server.resolvedUrls.local[0];
+  await import("./pitch-check.mjs");
   await import("./check.mjs");
   await import("./canyon-check.mjs");
   await import("./scenarios.mjs");
