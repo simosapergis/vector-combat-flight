@@ -31,7 +31,7 @@ try {
 window.setupFlight=(mode)=>{
  pitchRate=bankRate=0;launch=10; speed=170; throttle=.56; bank=pitch=yaw=roll=0
  p.set(0,100,-320)
- if(mode==='low'){bank=Math.PI;p.y=17;pitch=-.4}
+ if(mode==='low'){bank=Math.PI;p.y=17;pitch=-.4;flight.gunKills=3}
  if(mode==='dive')pitch=-.27
  if(mode==='deck'){launch=0;speed=0;p.set(0,14,100)}
  if(mode==='edge')p.z=-9140
@@ -179,7 +179,10 @@ window.stats=()=>[renderer.info.memory.geometries,renderer.info.memory.textures]
   assert.equal(await page.textContent("#outcome strong"), "Ejection failed");
   await shot("failed");
   assert.match(await page.textContent("#breakdown"), /^0 PTS/);
-  await page.tap("#selectAircraft");
+  await page.tap("#breakdown");
+  assert.equal(await page.textContent(".points"), "0 PTS");
+  assert.equal(await page.locator(".earned").count(), 0);
+  await page.tap("dialog button:last-of-type");
   await page.locator("nav button").nth(2).tap();
   await page.tap("#go");
   await setup("edge");

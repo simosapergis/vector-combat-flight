@@ -163,11 +163,9 @@ try {
   }
   await p.tap("dialog button");
   await p.evaluate(() => window.landTest(3, false));
-  await p.waitForSelector(".stat.counting .deduction");
-  assert.ok(await p.locator(".badge").isHidden());
-  await p.waitForSelector(".count:not([data-rolling])");
-  assert.equal(await p.textContent(".deduction"), "-50");
-  assert.equal(await p.textContent(".points"), "125 PTS");
+  assert.equal(await p.locator(".earned").count(), 0);
+  assert.equal(await p.textContent(".points"), "0 PTS");
+  assert.match(await p.textContent("dialog"), /No points awarded/);
   assert.equal(await p.textContent(".rank"), "Bronze");
   assert.ok(await p.locator(".badge").isVisible());
   await p.screenshot({ path: "/tmp/vector-loss.png" });
@@ -229,10 +227,7 @@ try {
   assert.match(await p.textContent(".locked-bonus"), /Destroy 3 targets/);
   await p.tap("dialog button");
   await p.evaluate(() => window.landTest(1, false));
-  assert.match(
-    await p.textContent(".locked-bonus"),
-    /Destroy 3 targets and land the jet safely/,
-  );
+  assert.equal(await p.textContent(".points"), "0 PTS");
   await p.reload();
   await p.tap("#records");
   assert.match(await p.textContent(".logbook"), /Completed flights10/);

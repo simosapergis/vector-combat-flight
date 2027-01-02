@@ -31,7 +31,7 @@ export function createRadar(canvas, rangeLabel) {
     ctx.stroke();
   }
 
-  return (position, yaw, targets, lock, home, lowFuel, time) => {
+  return (position, yaw, targets, lock, home, lowFuel, time, positions) => {
     // Keep every remaining site and the carrier in view across the training range.
     let farthest = Math.hypot(home.x - position.x, home.z - position.z);
     for (const { g } of targets) {
@@ -82,6 +82,30 @@ export function createRadar(canvas, rangeLabel) {
       const { x, y } = radarPoint(position, target.g.position, yaw, range);
       ctx.fillStyle = orange;
       ctx.fillRect(x - 4, y - 4, 8, 8);
+    }
+    if (positions) {
+      ctx.save();
+      ctx.font = "bold 18px Barlow, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#041c2b";
+      ctx.fillStyle = "#fff";
+      positions.forEach((center, i) => {
+        if (
+          !targets.some((target) => target.position === i && target.g.visible)
+        )
+          return;
+        const { x, y } = radarPoint(position, center, yaw, range);
+        // Label the outside of each valley, clear of the paired contacts.
+        const side = Math.sign(center.x);
+        const labelX = x + side * 16 * Math.cos(yaw);
+        const labelY = y + side * 16 * Math.sin(yaw);
+        const scale = Math.min(1, 106 / Math.hypot(labelX, labelY));
+        ctx.strokeText(i + 1, labelX * scale, labelY * scale);
+        ctx.fillText(i + 1, labelX * scale, labelY * scale);
+      });
+      ctx.restore();
     }
     const ship = radarPoint(position, home, yaw, range);
     ctx.fillStyle = lowFuel ? "#ffdb70" : cyan;

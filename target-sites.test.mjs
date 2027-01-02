@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { height } from "./terrain.js";
-import { sectors, siteHeight, pickSites } from "./target-sites.js";
+import { height, setTerrain, valleyAxis } from "./terrain.js";
+import {
+  sectors,
+  siteHeight,
+  pickSites,
+  canyonSites,
+  blockedByTerrain,
+} from "./target-sites.js";
 
 test("each flight has 18 distinct sites, spread along both shores", () => {
   assert.equal(sectors.length, 18);
@@ -41,5 +47,27 @@ test("every site is grounded, with a clear gun shot from nine channel approaches
         );
       }
     }
+  }
+});
+
+test("Canyon slots stay inside the valley with a clear approach past the ridges", () => {
+  setTerrain(true);
+  try {
+    let blocked = 0;
+    for (const sample of [0, 0.25, 0.5, 0.75, 0.99999]) {
+      const sites = canyonSites(() => sample);
+      assert.equal(sites.length, 18);
+      for (const [i, site] of sites.entries()) {
+        assert.equal(site.position, Math.floor(i / 3));
+        assert.ok(height(site.x, site.z) > 0);
+        const z = site.z + 850;
+        const x = valleyAxis(Math.sign(site.x), z);
+        assert.equal(blockedByTerrain({ x, y: 350, z }, site), false);
+        if (blockedByTerrain({ x: 0, y: 150, z: site.z }, site)) blocked++;
+      }
+    }
+    assert.ok(blocked > 0);
+  } finally {
+    setTerrain(false);
   }
 });

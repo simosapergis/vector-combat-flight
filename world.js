@@ -1,4 +1,4 @@
-import { height, mountains } from "./terrain";
+import { height, mountains, setTerrain } from "./terrain";
 export { height };
 import { ocean } from "./ocean";
 import * as T from "three";
@@ -32,12 +32,28 @@ export function world(scene) {
  gl_FragColor=vec4(c,1.);}`,
     }),
   );
-  const sea = ocean(height);
-  scene.add(sea);
-  mountains(scene);
+  const landscapes = new Map();
+  let active;
+  function selectTerrain(canyon) {
+    setTerrain(canyon);
+    if (active) scene.remove(active.group);
+    if (!landscapes.has(canyon)) {
+      const group = new T.Group();
+      const sea = ocean(height);
+      group.add(sea);
+      mountains(group);
+      landscapes.set(canyon, { group, sea });
+    }
+    active = landscapes.get(canyon);
+    scene.add(active.group);
+  }
+  selectTerrain(false);
   scene.add(carrier());
-  return (cam, t) => {
-    sky.position.copy(cam.position);
-    sea.material.uniforms.time.value = t;
+  return {
+    selectTerrain,
+    update(cam, t) {
+      sky.position.copy(cam.position);
+      active.sea.material.uniforms.time.value = t;
+    },
   };
 }

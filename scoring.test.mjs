@@ -57,8 +57,8 @@ test("Parachute bonuses require safe touchdown and never stack with jet bonuses"
     [false, "Water", 0],
   ]) {
     const r = score(flight, 90, escapeOutcome({ safe, surface }));
-    assert.equal(r.lossPenalty, 50);
-    assert.equal(r.total, 400 + bonus);
+    assert.equal(r.lossPenalty, safe ? 50 : 450);
+    assert.equal(r.total, safe ? 400 + bonus : 0);
     assert.equal(r.medal, 1);
     assert.equal(r.landed, false);
   }
@@ -82,7 +82,7 @@ test("Reserves include an approach and increase with distance", () => {
   assert.ok(returnReserve(8000, 310) > returnReserve(8000, 380));
 });
 
-test("Aircraft loss is capped at combat points and preserves recovery rewards", () => {
+test("Surviving aircraft loss costs up to 50 points before recovery rewards", () => {
   for (const [hits, penalty] of [
     [0, 0],
     [1, 25],
@@ -90,7 +90,7 @@ test("Aircraft loss is capped at combat points and preserves recovery rewards", 
     [3, 50],
   ]) {
     const run = { ...newFlight(), missileKills: hits };
-    const lost = score(run, 20, "lost");
+    const lost = score(run, 20, "outOfRange");
     assert.equal(lost.lossPenalty, penalty);
     assert.equal(lost.total, hits === 3 ? 50 : 0);
     assert.equal(score(run, 20, "survived").total, lost.total + 25);
@@ -182,4 +182,21 @@ test("old records gain independent best times, including runs beyond six minutes
   records = updateRecords(records, score(ace, 20, "lost", 9000), "F-35");
   assert.deepEqual(records.times, { "F-35": 21000, Rafale: 37000 });
   assert.equal(records.best, 2000);
+});
+
+test("Canyon medals and the one-time bonus count complete positions", () => {
+  for (const [cleared, medal] of [0, 2, 2, 3, 3, 3, 4].entries()) {
+    const run = newFlight(true);
+    run.positions.fill(2).fill(3, 0, cleared);
+    run.gunKills = 12 + cleared;
+    const result = score(run, 30, "landed", 14000);
+    assert.equal(result.medal, medal);
+    assert.equal(result.objective, cleared ? 25 : 0);
+    assert.equal(result.aceTime, cleared === 6 ? 14000 : null);
+    for (const outcome of ["lost", "failed"]) {
+      const fatal = score(run, 30, outcome);
+      assert.equal(fatal.total, 0);
+      assert.equal(fatal.medal, cleared ? 1 : 0);
+    }
+  }
 });

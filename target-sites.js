@@ -1,4 +1,4 @@
-import { height } from "./terrain.js";
+import { height, valleyAxis } from "./terrain.js";
 
 // One random site per sector. Each pair of rows covers opposite shores.
 // Keep these [x, z] coordinates in sync with the terrain visibility tests.
@@ -39,4 +39,35 @@ export function pickSites(random = Math.random) {
     const [x, z] = sites[Math.floor(random() * sites.length)];
     return { x, y: siteHeight(x, z), z };
   });
+}
+
+// Follow one valley north and the other south. Separate slots prevent overlaps.
+export const positions = [-1, 1].flatMap((side) =>
+  [-4100, 0, 4100].map((offset) => {
+    const z = side * offset;
+    return { x: valleyAxis(side, z), z };
+  }),
+);
+
+export function canyonSites(random = Math.random) {
+  return positions.flatMap((center, position) =>
+    [-330, 0, 330].map((offset) => {
+      const z = center.z + offset + 160 * (random() - 0.5);
+      const x = valleyAxis(Math.sign(center.x), z) + 740 * (random() - 0.5);
+      return { x, y: siteHeight(x, z), z, position };
+    }),
+  );
+}
+
+export function blockedByTerrain(from, to) {
+  const steps = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 10);
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    if (
+      height(from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t) >=
+      from.y + (to.y - from.y) * t
+    )
+      return true;
+  }
+  return false;
 }

@@ -5,7 +5,67 @@ const coast = 600,
   columns = [104, 48, 32, 24],
   rows = 110,
   dz = 2500 / rows;
-const fields = new Map();
+const islandFields = new Map();
+const canyonFields = new Map();
+let fields = islandFields;
+
+// Rendering, weapons, escape and flight physics share the active height field.
+export function setTerrain(canyon) {
+  fields = canyon ? canyonFields : islandFields;
+}
+
+export function valleyAxis(side, z) {
+  return (
+    side * (2130 + 300 * Math.sin(z / 880 + side) + 115 * Math.sin(z / 450))
+  );
+}
+
+const { smoothstep } = T.MathUtils;
+
+function canyonElevation(x, z) {
+  const side = Math.sign(x);
+  const shore =
+    Math.abs(x) -
+    635 -
+    360 * noise(z / 1150, side) -
+    110 * noise(z / 240, side) -
+    46 * noise(z / 70, side);
+  if (shore <= 0) return -7;
+  const offset = (x - valleyAxis(side, z)) * side;
+  const distance = Math.abs(offset);
+  const gravel = noise(x / 130, z / 155);
+  const relief = noise(x / 810, z / 970);
+  const floor =
+    39 + 10 * gravel + 31 * relief + 45 * smoothstep(distance, 0, 1000);
+  if (distance < 410) return smoothstep(shore, 0, 185) * floor;
+
+  // Keep the target corridor open. Cut side gullies through the talus and caprock.
+  const spur = noise(x / 610, z / 470);
+  const fault = noise((x + 0.36 * z) / 310, (z - 0.36 * x) / 220);
+  const gully = Math.abs(2 * fault - 1);
+  const erosion =
+    290 * spur + 125 * gravel + 58 * noise(x / 66, z / 87) + 190 * gully;
+  const edge = distance - erosion;
+  const apron = smoothstep(distance, 410, 810) * (45 + 110 * (1 - spur));
+  const bluff =
+    0.32 * smoothstep(edge, 240, 400) +
+    0.44 * smoothstep(edge, 428, 520) +
+    0.24 * smoothstep(edge, 605, 728);
+  const crest = 340 + 640 * relief + 60 * gravel - 130 * gully;
+  const gap =
+    offset > 0
+      ? 1
+      : smoothstep(Math.abs(z + side * 1150), 350, 1250) *
+        smoothstep(7400 - Math.abs(z), 500, 1650);
+  const wall = smoothstep(distance, 485, 710) * bluff * crest;
+  const coastSlope = shore + (gravel - 0.5) * 90 + (fault - 0.5) * 80;
+  const headland =
+    0.32 * smoothstep(coastSlope, 0, 215) +
+    0.5 * smoothstep(coastSlope, 150, 300) +
+    0.18 * smoothstep(coastSlope, 320, 455);
+  return smoothstep(shore, 0, 185) * floor + headland * gap * (apron + wall);
+}
+
 function hash(i, j) {
   let n = Math.imul(i, 1597334677) ^ Math.imul(j, 3812015801);
   n = Math.imul(n ^ (n >>> 16), 2246822507);
@@ -25,6 +85,7 @@ function noise(x, z) {
 }
 
 function elevation(x, z) {
+  if (fields === canyonFields) return canyonElevation(x, z);
   const side = Math.sign(x);
   const d =
     Math.abs(x) -
@@ -110,17 +171,30 @@ function detailMap() {
 }
 function landMaterial() {
   return new T.ShaderMaterial({
-    uniforms: { grit: { value: detailMap() } },
+    defines: fields === canyonFields ? { CANYON: 1 } : {},
+    uniforms: {
+      grit: { value: detailMap() },
+    },
     vertexShader: `
     varying vec3 p,n;
     varying float shade;
     attribute float basin;
+    #ifdef CANYON
+    varying float wash;
+    #endif
     void main(){
       p=position;n=normal;shade=basin;
+      #ifdef CANYON
+      wash=uv.x;
+      #endif
       gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
     }`,
     fragmentShader: `
     uniform sampler2D grit;
+    #ifdef CANYON
+    varying float wash;
+    #endif
+
     varying vec3 p,n;
     varying float shade;
     vec3 grain(vec2 q){return texture2D(grit,q/256.).rgb-.5;}
@@ -129,8 +203,34 @@ function landMaterial() {
     }
     void main(){
       vec3 normal=normalize(n);
-      vec2 uv=vec2(p.x+p.z*.68,p.y+.27*p.z-.13*p.x);
+
       vec3 w=normal*normal;
+      #ifdef CANYON
+      // Long vertical fractures cut across irregular beds of sandstone.
+      vec3 large=surface(p*vec3(.012,.004,.012),w);
+      vec3 ribs=surface(p*vec3(.055,.009,.055)+large*.6,w);
+      vec3 detail=surface(p*.22+ribs*.5,w);
+      float cliff=smoothstep(.04,.40,1.-normal.y+.09*large.b);
+      float bed=p.y+p.x*.018+p.z*.011+large.g*5.+detail.r*1.6;
+      vec3 strata=grain(vec2(bed*.021,3.))+grain(vec2(bed*.104,5.))*.38;
+      vec3 stone=mix(vec3(.54,.28,.19),vec3(.94,.69,.48),
+        clamp(.48+strata.r*.88+large.b*.30+smoothstep(530.,810.,bed)*.25,0.,1.));
+      float cracks=abs(ribs.g+.23*detail.g);
+      stone*=.86+.25*ribs.r+.14*detail.r+.15*smoothstep(.01,.12,cracks);
+      vec3 gravel=grain(p.xz*.0033+large.rg*.32);
+      vec3 sand=mix(vec3(.61,.43,.29),vec3(.89,.73,.54),.5+gravel.r+.32*large.g);
+      float channel=abs(wash+gravel.g*64.+large.g*25.+ribs.r*7.);
+      float bank=1.-smoothstep(27.,96.,channel+gravel.r*44.);
+      sand=mix(sand,vec3(.56,.36,.225)+.13*large.g,bank*.65);
+      sand=mix(sand,vec3(.91,.8,.63),.65*(1.-smoothstep(3.,36.,channel+large.b*29.+gravel.b*40.)));
+      sand*=1.+.16*ribs.b+.19*detail.g;
+      vec3 c=mix(sand,stone,max(cliff,smoothstep(115.,260.,p.y)*.65));
+      c=mix(vec3(.86,.78,.62),c,smoothstep(4.,24.,p.y+large.r*6.));
+      vec3 face=normalize(normal+(.08+.27*cliff)*ribs+.13*detail);
+      float light=max(0.,dot(face,normalize(vec3(-1.,.72,.12))));
+      c*=shade*(vec3(.50,.54,.64)+vec3(.94,.82,.66)*light);
+      #else
+      vec2 uv=vec2(p.x+p.z*.68,p.y+.27*p.z-.13*p.x);
       vec3 large=surface(p*.017,w)+.55*surface(p*.052,w);
       vec3 detail=surface(p*.136+large*1.2,w)+.58*surface(p*.44,w);
       vec3 moss=grain(p.xz*.074)+.6*grain(p.xz*.31)+.33*grain(p.xz*.83);
@@ -152,6 +252,7 @@ function landMaterial() {
       vec3 face=normalize(normal+.24*detail+.13*large);
       float light=max(0.,dot(face,lightDir));
       c*=shade*(vec3(.39,.49,.63)+vec3(.86,.76,.61)*light);
+      #endif
       float dist=length(cameraPosition-p);
       float haze=1.-exp(-dist*(.00006+.000000024*dist));
       vec3 air=mix(vec3(.43,.64,.81),vec3(.765,.87,.93),smoothstep(1700.,8200.,dist));
@@ -159,15 +260,52 @@ function landMaterial() {
     }`,
   });
 }
+// Sweep each row from the sunward edge once, carrying the horizon across tiles.
+function bakeShadows(side) {
+  const horizon = new Float32Array(8 * rows + 1);
+  const shadows = [];
+  for (let tile = 0; tile < columns.length; tile++) {
+    const col = side > 0 ? tile : columns.length - 1 - tile;
+    const { grid, stride, dx } = slopeGrid(side, col);
+    const sun = new Uint8Array(grid.length);
+    shadows[col] = sun;
+    for (let row = 0; row < horizon.length; row++) {
+      let ridge = horizon[row];
+      for (let i = 0; i < stride; i++) {
+        const index = row * stride + (side > 0 ? i : stride - 1 - i);
+        if (i) ridge -= dx * 0.72;
+        ridge = Math.max(ridge, grid[index]);
+        sun[index] = 255 * (1 - 0.38 * smoothstep(ridge - grid[index], 0, 80));
+      }
+      horizon[row] = ridge;
+    }
+  }
+  return shadows;
+}
+
 export function mountains(scene) {
   const material = landMaterial();
   const trees = new T.ConeGeometry(1, 1, 5, 1, true);
   const needles = new T.MeshLambertMaterial({ flatShading: true });
   const transform = new T.Matrix4(),
     color = new T.Color();
-  for (const side of [-1, 1])
+  for (const side of [-1, 1]) {
+    const wash = [];
+    const shadows = fields === canyonFields ? bakeShadows(side) : null;
+    if (shadows) {
+      // Store signed distance in the existing UV buffer for a meandering dry wash.
+      for (let j = 0; j <= rows * 8; j++) {
+        const z = j * dz - 10000;
+        wash.push(
+          valleyAxis(side, z) +
+            390 * (noise(z / 560, side) - 0.5) +
+            130 * (noise(z / 210, side) - 0.5),
+        );
+      }
+    }
     for (let col = 0; col < columns.length; col++) {
       const { grid, stride, dx } = slopeGrid(side, col);
+      const sun = shadows?.[col];
       const count = columns[col];
       for (let row = 0; row < 8; row++) {
         const geo = new T.PlaneGeometry(tileWidth, 2500, count, rows);
@@ -190,17 +328,20 @@ export function mountains(scene) {
             south = grid[idx + stride] ?? y;
           const nx = (side * (left - right)) / (2 * dx),
             nz = (north - south) / (2 * dz);
+          if (sun) geo.attributes.uv.setX(i, x - wash[b]);
           position.setXYZ(i, x, y, z);
           normal.setXYZ(i, nx, 1, nz);
           basin.setX(
             i,
-            T.MathUtils.clamp(
-              0.92 + (4 * y - left - right - north - south) * 0.005,
-              0.56,
-              1.08,
-            ),
+            (sun ? sun[idx] / 255 : 1) *
+              T.MathUtils.clamp(
+                0.92 + (4 * y - left - right - north - south) * 0.005,
+                0.56,
+                1.08,
+              ),
           );
           if (
+            fields === islandFields &&
             col === 0 &&
             y > 20 &&
             y < 520 &&
@@ -241,4 +382,5 @@ export function mountains(scene) {
         }
       }
     }
+  }
 }

@@ -6,6 +6,7 @@ try {
   await server.listen();
   process.env.GAME_URL = server.resolvedUrls.local[0];
   await import("./check.mjs");
+  await import("./canyon-check.mjs");
   await import("./scenarios.mjs");
   await import("./gun-range.mjs");
   await import("./placement-check.mjs");

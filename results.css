@@ -163,6 +163,7 @@
   font: 700 18px "Barlow Condensed";
 }
 .track {
+  --segment-width: calc(100% / var(--segments));
   margin-top: 15px;
   border-radius: 2px;
   overflow: hidden;
@@ -170,8 +171,8 @@
   background: #284055;
   mask: repeating-linear-gradient(
     90deg,
-    black 0 calc(100% / 18 - 2px),
-    transparent calc(100% / 18 - 2px) calc(100% / 18)
+    black 0 calc(var(--segment-width) - 2px),
+    transparent calc(var(--segment-width) - 2px) var(--segment-width)
   );
 }
 .track div {

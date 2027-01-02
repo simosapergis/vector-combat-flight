@@ -1,7 +1,7 @@
 import { approach, approachCue, followApproach, landingError } from "./landing.js";
-import { pickSites, sectors } from "./target-sites.js";
+import { pickSites, sectors, canyonSites, positions, blockedByTerrain } from "./target-sites.js";
 import { aircraft as names, formatTime, speedTiers, combat, escapeOutcome, fuelBurn, loadout, newFlight, returnReserve } from "./scoring.js";
-import { debrief, logbook, revealScore } from "./debrief.js";
+import { debrief, bestMedal, logbook, revealScore } from "./debrief.js";
 import { createRadar } from "./radar.js";
 import { rescue } from "./rescue.js";
 import { effects } from "./effects.js";
@@ -95,7 +95,23 @@ let k = 0,
   gunTimer,
   missileTimer,
   t = 0;
+let canyon = false;
+function chooseTerrain(selected) {
+  if (selected !== canyon) env.selectTerrain(selected);
+  canyon = selected;
+  $("#island").setAttribute("aria-pressed", !canyon);
+  $("#canyon").setAttribute("aria-pressed", canyon);
+  $("#objective").textContent = canyon
+    ? "Clear 1 position and land on the carrier"
+    : "Destroy 3 targets and land on the carrier";
+  const medal = bestMedal(canyon);
+  $("#bestMedal").textContent = medal === "No medal" ? medal : "Best · " + medal;
+}
+$("#island").onclick = () => chooseTerrain(false);
+$("#canyon").onclick = () => chooseTerrain(true);
+
 function select(i) {
+  chooseTerrain(canyon);
   plane?.removeFromParent();
   k = i;
   plane = planes[i];
@@ -232,14 +248,14 @@ function modal(title, msg, end = false) {
     title +
     "</h2>" +
     msg +
-    "<button>" +
+    '<button class="primary">' +
     (end ? "Fly again" : playing ? "Resume" : "Got it") +
     "</button>" +
     (playing ? "<button>Aircraft selection</button>" : "");
   dialog.showModal();
   dialog.scrollTop = 0;
   if (end) revealScore(dialog);
-  $("dialog button").onclick = () => {
+  $("dialog .primary").onclick = () => {
     dialog.close();
     paused = false;
     if (end) start();
@@ -256,16 +272,21 @@ function modal(title, msg, end = false) {
 }
 dialog.oncancel = (e) => {
   e.preventDefault();
-  if (!dialog.querySelector("button").textContent.includes("again"))
-    $("dialog button").click();
+  if (!dialog.querySelector(".primary").textContent.includes("again"))
+    $("dialog .primary").click();
 };
-$("#records").onclick = () => modal("Pilot records", logbook());
+function showBook(selected) {
+  modal("Pilot records", logbook(selected));
+  for (const tab of dialog.querySelectorAll("[data-book]"))
+    tab.onclick = () => showBook(tab.dataset.book === "1");
+}
+$("#records").onclick = () => showBook(canyon);
 $("#help").onclick = () =>
   modal(
     "Flight controls",
     `<p>← → or A D · Bank and turn<br>↑ ↓ · Nose up / down<br>W S · Increase / decrease throttle<br>R · 360° roll &nbsp; C · Change view<br>E · Eject once · Automatic parachute<br>← → Steer · ↑ Glide · ↓ Brake<br>Space · Gun &nbsp; M · Missile &nbsp; Esc · Pause</p>
 <p>On touchscreens steer with the left stick. Push up to climb. Tap the missile to launch it. Hold the three rounds to fire the gun. Center an orange target until it turns green for weapon assist.</p>
-<p>The radar points forward. Orange squares mark targets, green marks your lock, and the blue bar shows the carrier. The outer ring shows the displayed range.</p><p>GUN + MSL means both weapons can reach (1,800 m). MSL ONLY means use missiles or close in. Gun kills earn 50 points, missile kills 25. Destroy 3 targets for Bronze. Land the jet with 3, 10 or 18 kills for Silver, Gold or Ace. Save ammo and fuel for landing bonuses.</p>
+<p>The radar points forward. Orange squares mark targets, green marks your lock, and the blue bar shows the carrier. The outer ring shows the displayed range.</p><p>GUN + MSL means both weapons can reach (1,800 m). MSL ONLY means use missiles or close in. Gun kills earn 50 points, missile kills 25. ${canyon ? "Clear all 3 targets at a numbered position for Bronze and a one-time 25 points. Land with 1, 3 or 6 cleared positions for Silver, Gold or Ace. Shaded markers indicate terrain blocking your shot." : "Destroy 3 targets for Bronze. Land the jet with 3, 10 or 18 kills for Silver, Gold or Ace."} A fatal crash or failed ejection ends the flight with zero points. Save ammo and fuel for landing bonuses.</p>
 <p><b>Mission speed bonus</b> · Destroy all 18 targets and land safely. The clock runs from catapult launch to touchdown and stops while paused. Only the fastest qualifying tier counts.</p>
 <p>${speedTiers.map(({ minutes, points }) => "Under " + minutes + " min · +" + points + " pts").join("<br>")}</p>
 <p>Launch is automatic. Follow the ship marker and turn toward the carrier from either end, about 1.5 km out over water. Tap Land assist or press L to guide the jet to touchdown. Steer or adjust throttle to take over. A safe landing earns 150 points, or 50 if you used assist at any time this flight. Flying manually? Aim for 85 m/s, follow the yellow line and descend gently with wings level.</p>`,
@@ -350,6 +371,7 @@ for (let i = 0; i < sectors.length; i++) {
   targets.push({ g, el: marker() });
 }
 function ui() {
+  if (!playing) for (const { g } of targets) g.visible = false;
   $("#menu").hidden = playing;
   $("#hud").hidden = $("#cam").hidden = !playing;
 }
@@ -405,27 +427,31 @@ function start() {
       0;
   pitchRate = bankRate = 0;
   throttle = 0.56;
-  flight = newFlight();
+  flight = newFlight(canyon);
+  $("#positions").hidden = !canyon;
+  if (canyon) showPositions();
   displayedSeconds = 0;
   setText(timer, "00:00");
   gain.textContent = "";
   gainUntil = 0;
   fuel = 100;
   resetWeapons();
-  const sites = pickSites();
+  const sites = canyon ? canyonSites() : pickSites();
   targets.forEach(({ g, el }, i) => {
+    targets[i].position = sites[i].position;
+    el.classList.remove("blocked");
     g.position.copy(sites[i]);
     g.visible = true;
     el.hidden = false;
   });
 }
 $("#go").onclick = start;
-function finish(msg, ok = false) {
+function finish(msg, ok = false, outcome = ok ? "landed" : "lost") {
   resetApproach();
   beep(ok ? 760 : 100, 0.7);
   modal(
     ok ? "Landing complete" : "Aircraft lost",
-    '<div class="reason">' + msg + "</div>" + debrief(flight, fuel, ok ? "landed" : "lost", names[k], missionTime()).html,
+    '<div class="reason">' + msg + "</div>" + debrief(flight, fuel, outcome, names[k], missionTime()).html,
     true,
   );
 }
@@ -499,6 +525,12 @@ function advance(o, dt) {
   if (o.big && o.age >= 0.14)
     fx.exhaust(mesh.position, dir, distance, o.age < 0.24);
 }
+function showPositions() {
+  $("#positions").innerHTML = flight.positions.map((count, i) =>
+    `<div class="${count === 3 ? "cleared" : ""}"><b>${i+1}</b>${count === 3 ? "✓" : count + "/3"}</div>`
+  ).join("");
+}
+
 function weapons(dt) {
   let lock = null,
     best = 0.982;
@@ -506,7 +538,10 @@ function weapons(dt) {
     if (a.g.visible) {
       let d = a.g.position.clone().sub(p),
         s = d.normalize().dot(forward);
-      if (s > best && p.distanceTo(a.g.position) < 3400) {
+      const blocked = canyon && p.distanceToSquared(a.g.position) < 4700 ** 2 &&
+        blockedByTerrain(p, a.g.position);
+      a.el.classList.toggle("blocked", blocked);
+      if (!blocked && s > best && p.distanceTo(a.g.position) < 3400) {
         best = s;
         lock = a;
       }
@@ -540,8 +575,13 @@ function weapons(dt) {
       a.el.hidden = true;
       if (o.big) flight.missileKills++;
       else flight.gunKills++;
-      const third = flight.gunKills + flight.missileKills === 3;
-      gain.textContent = (o.big ? "MISSILE +25" : "GUN +50") + (third ? " · BRONZE +25" : "");
+      let bonus = flight.gunKills + flight.missileKills === 3;
+      if (flight.positions) {
+        const count = ++flight.positions[a.position];
+        bonus = count === 3 && combat(flight).cleared === 1;
+        showPositions();
+      }
+      gain.textContent = (o.big ? "MISSILE +25" : "GUN +50") + (bonus ? " · BRONZE +25" : "");
       gainUntil = t + 1.6;
       beep(68, 0.42);
       fx.blast(a.g.position, o.big ? 1 : 0.72);
@@ -652,7 +692,7 @@ function setText(node, text) {
 }
 
 const hudControls = document.querySelectorAll(
-  "#status, #heading, #radar, #cross, #eject, #guide, #warn, #approach, #gain, #pad, #touch, aside, #marks span:first-child",
+  "#status, #heading, #radar, #positions, #cross, #eject, #guide, #warn, #approach, #gain, #pad, #touch, aside, #marks span:first-child",
 );
 function keepTargetsClear(lock) {
   // Measure once, then give the locked and nearest targets first choice of space.
@@ -678,7 +718,7 @@ function keepTargetsClear(lock) {
     if (!covered) occupied.push(box);
   }
 }
-function mark(el, pos, isBase, locked) {
+function mark(el, pos, isBase, locked, position) {
   let q = pos.clone().project(camera),
     d = p.distanceTo(pos);
   let outside = q.z > 1 || Math.abs(q.x) > 0.92 || Math.abs(q.y) > 0.85;
@@ -692,6 +732,7 @@ function mark(el, pos, isBase, locked) {
   el.classList.toggle("locked", !!locked);
   setText(
     el,
+    (position === undefined ? "" : (position + 1) + " · ") +
     (outside
       ? angle > 0
         ? "SHIP ▶ "
@@ -775,7 +816,7 @@ function fly(dt) {
   if (p.y <= ground + 2)
     return finish(ground ? "Terrain impact" : landingPanel.hidden ? "Water impact" : "Water impact. Stay above the deck until you cross its edge.");
   let range = Math.max(Math.abs(p.x), Math.abs(p.z), p.y);
-  if (range > 9200) return finish("Left the training range.");
+  if (range > 9200) return finish("Left the training range.", false, "outOfRange");
   plane.visible = !cockpit;
   pit.visible = cockpit;
   camera.quaternion.copy(plane.quaternion);
@@ -811,7 +852,7 @@ function fly(dt) {
   if (inbound && (assisting || path.distance < 900)) base.hidden = true;
   else mark(base, home, true);
   for (let a of targets)
-    if (a.g.visible) mark(a.el, a.g.position, false, a === lock);
+    if (a.g.visible) mark(a.el, a.g.position, false, a === lock, a.position);
   let ahead = p.clone().addScaledVector(forward, speed * 2);
   let danger = ahead.y < height(ahead.x, ahead.z) + 20 || p.y - ground < 25;
   let msg = auto
@@ -838,7 +879,7 @@ function fly(dt) {
   tape.style.transform = `translateX(-${((heading + 90) / 5 + 0.5) * tickWidth}px)`;
   bankIndicator.style.transform = `rotate(${bank - roll}rad)`;
   cross.classList.toggle("locked", !!lock?.g.visible);
-  radar(p, yaw, targets, lock, home, low, t);
+  radar(p, yaw, targets, lock, home, low, t, canyon ? positions : null);
 
   setText(speedLabel, `SPD ${Math.round(speed)} m/s`);
   setText(throttleLabel, `THR ${Math.round(throttle * 100)}%`);
@@ -846,10 +887,10 @@ function fly(dt) {
   setText(climbLabel, `VS ${Math.round(dy)} m/s`);
   fuelLabel.classList.toggle("low", low);
   fuelLabel.style.setProperty("--fuel", Math.ceil(fuel) + "%");
-  const {hits,points} = combat(flight);
-  setText(scoreLine, points + " PTS · " + (hits >= 3 ? "BRONZE" : hits + "/3 BRONZE"));
+  const {hits,points,cleared,objective} = combat(flight);
+  setText(scoreLine, points + " PTS · " + (objective ? "BRONZE" : canyon ? "0/1 BRONZE" : hits + "/3 BRONZE"));
   setText(fuelLabel, `FUEL ${Math.ceil(fuel)}%`);
-  setText(hitsLabel, `HIT ${hits}/18`);
+  setText(hitsLabel, canyon ? `CLR ${cleared}/6` : `HIT ${hits}/18`);
   setText(ammo, `GUN ${flight.rounds} · MSL ${flight.missiles}`);
   if (t >= gainUntil && gain.textContent) gain.textContent = "";
   setText(
@@ -913,10 +954,10 @@ function frame(now) {
   render();
 }
 function render() {
-  env(camera, t);
+  env.update(camera, t);
   renderer.clear();
   renderer.render(scene, camera);
-  recovery?.render(renderer, env, t);
+  recovery?.render(renderer, env.update, t);
   if (!playing) {
     renderer.clearDepth();
     renderer.render(preview, show);

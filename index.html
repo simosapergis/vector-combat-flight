@@ -26,9 +26,14 @@
         <article></article>
       </section>
       <footer>
+        <div class="terrains" role="group" aria-label="Terrain">
+          <button id="island">Island</button>
+          <button id="canyon">Coastal Canyon</button>
+          <strong id="bestMedal"></strong>
+        </div>
         <div class="strip">
           <div class="mission">
-            <b>Objective</b> Destroy 3 targets and land on the carrier
+            <b>Objective</b> <span id="objective"></span>
           </div>
           <button id="records">Pilot records ↗</button>
         </div>
@@ -71,6 +76,7 @@
         <strong></strong>
       </div>
       <div id="radar">
+        <div id="positions" hidden></div>
         <canvas
           width="480"
           height="480"

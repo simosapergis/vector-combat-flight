@@ -97,8 +97,9 @@ Points reset on each new flight.
 
 Only the weapon that destroys a target earns its points.
 
-**Aircraft loss costs up to 50 combat points per flight.**
-This applies once after a crash, an ejection or leaving the training range.
+**A fatal crash or failed ejection ends the flight with zero points.**
+The pilot keeps any medal earned through completed objectives.
+A successful ejection or leaving the training range costs up to 50 combat points per flight.
 If you earned fewer than 50 combat points, the deduction stops at zero.
 You keep your medal and any parachute bonus.
 The results card highlights each row in turn and adds its points to the running total.
@@ -110,7 +111,8 @@ The aircraft loss deduction counts down in red.
 | Land safely after using Land assist | +50 |
 | Land safely on the carrier deck by parachute | +50 |
 | Land safely on land or water by parachute | +25 |
-| Crash without a successful escape, fail an ejection or leave the range | 0 |
+| Leave the range | 0 |
+| Fatal crash or failed ejection | 0 |
 
 Only one outcome applies.
 Ejecting by itself earns no points.
@@ -179,7 +181,8 @@ Spend 250 rounds and 10 missiles, then land safely with 30% fuel.
 
 Using Land assist would score 557 points with the same medal and resource use.
 With the same kills, parachuting safely onto the deck earns 450 points and Bronze after the 50-point deduction.
-A safe splashdown earns 425, while a failed ejection leaves 400.
+A safe splashdown earns 425 points.
+A failed ejection earns zero points.
 
 ## Results and records
 

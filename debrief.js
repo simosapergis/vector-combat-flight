@@ -4,35 +4,47 @@ import {
   loadout,
   medals,
   goals,
+  canyonGoals,
   score,
   updateRecords,
 } from "./scoring.js";
 
-const key = "vector.records.v1";
-let records = { best: 0, medal: 0, targets: 0, landings: 0, flights: 0 };
-let sessionOnly = false;
-try {
-  const saved = JSON.parse(localStorage.getItem(key));
-  if (
-    saved &&
-    Object.keys(records).every(
-      (k) => Number.isSafeInteger(saved[k]) && saved[k] >= 0,
-    ) &&
-    saved.medal < medals.length &&
-    saved.targets <= 18
-  )
-    records = saved;
-} catch {
-  // Private browsing or a damaged save must not block takeoff.
+const books = {
+  island: loadBook("vector.records.v1", 18),
+  canyon: loadBook("vector.records.canyon.v1", 6),
+};
+function loadBook(key, limit) {
+  let records = { best: 0, medal: 0, targets: 0, landings: 0, flights: 0 };
+  let sessionOnly = false;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (
+      saved &&
+      Object.keys(records).every(
+        (k) => Number.isSafeInteger(saved[k]) && saved[k] >= 0,
+      ) &&
+      saved.medal < medals.length &&
+      saved.targets <= limit
+    )
+      records = saved;
+  } catch {
+    // Private browsing or a damaged save must not block takeoff.
+  }
+
+  // Older logbooks only have score and medal records.
+  records.times = Object.fromEntries(
+    aircraft.flatMap((plane) => {
+      const time = records.times?.[plane];
+      return Number.isSafeInteger(time) && time > 0 ? [[plane, time]] : [];
+    }),
+  );
+
+  return { key, records, sessionOnly };
 }
 
-// Older logbooks only have score and medal records.
-records.times = Object.fromEntries(
-  aircraft.flatMap((plane) => {
-    const time = records.times?.[plane];
-    return Number.isSafeInteger(time) && time > 0 ? [[plane, time]] : [];
-  }),
-);
+export function bestMedal(canyon) {
+  return medals[books[canyon ? "canyon" : "island"].records.medal];
+}
 
 function signed(points) {
   return points < 0 ? String(points) : "+" + points;
@@ -52,12 +64,24 @@ function row(name, value, points) {
   );
 }
 
-export function logbook() {
+export function logbook(canyon) {
+  const tabs = ["Island", "Coastal Canyon"]
+    .map(
+      (name, i) =>
+        `<button data-book="${i}" aria-pressed="${Boolean(i) === canyon}">${name} · ${bestMedal(Boolean(i))}</button>`,
+    )
+    .join("");
+  const { records, sessionOnly } = canyon ? books.canyon : books.island;
   return (
+    '<div class="book-tabs">' +
+    tabs +
+    "</div>" +
     '<div class="logbook"><div class="stats">' +
     row("Best score", records.best + " pts") +
     row("Highest medal", medals[records.medal]) +
-    row("Most targets", records.targets + " / 18") +
+    (canyon
+      ? row("Most positions cleared", records.targets + " / 6")
+      : row("Most targets", records.targets + " / 18")) +
     row("Safe jet landings", records.landings) +
     row("Completed flights", records.flights) +
     '</div><div class="stats"><div class="category">Fastest Ace flights</div>' +
@@ -108,7 +132,7 @@ function insignia(tier) {
 export function revealScore(dialog) {
   const count = dialog.querySelector(".count");
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  if (motion.matches) return;
+  if (motion.matches || !dialog.querySelector(".earned")) return;
   // Give each contribution its own turn, with a shorter stop for zeroes.
   let end = 310;
   const rows = Array.from(dialog.querySelectorAll(".earned"), (el) => {
@@ -158,11 +182,12 @@ function efficiencyPanel(r, flight, fuel) {
       ${r.aceTime ? row("Speed bonus", formatTime(r.aceTime), r.speedBonus) : ""}
     </div>
 `;
+  const goal = flight.positions ? "Clear one position" : "Destroy 3 targets";
   const requirement = r.landed
-    ? "Destroy 3 targets before landing."
-    : r.hits >= 3
+    ? goal + " before landing."
+    : r.objective
       ? "Land the jet safely on the carrier."
-      : "Destroy 3 targets and land the jet safely.";
+      : goal + " and land the jet safely.";
   return `
     <div class="stats locked-bonus">
       <div class="lock-heading">
@@ -179,21 +204,26 @@ function efficiencyPanel(r, flight, fuel) {
 }
 
 export function debrief(flight, fuel, outcome, plane, elapsed) {
+  const book = flight.positions ? books.canyon : books.island;
+  let { records, key } = book;
   const r = score(flight, fuel, outcome, elapsed);
   const fastest = r.aceTime && r.aceTime < (records.times[plane] ?? Infinity);
   const best = r.total > records.best;
-  records = updateRecords(records, r, plane);
+  book.records = records = updateRecords(records, r, plane);
   try {
     localStorage.setItem(key, JSON.stringify(records));
   } catch {
-    sessionOnly = true;
+    book.sessionOnly = true;
   }
   const medal = medals[r.medal];
   const summary = r.total + " PTS · " + medal;
   const goal =
     flight.gunKills === 18 && r.landed
       ? "Ace achieved. All 18 targets destroyed with guns!"
-      : goals[r.medal];
+      : (flight.positions ? canyonGoals : goals)[r.medal];
+  const objective = flight.positions
+    ? row("Positions cleared", r.cleared + " / 6", r.fatal ? undefined : r.objective)
+    : row("Targets destroyed", r.hits + " / 18", r.fatal ? undefined : r.objective);
   const html = `
     <div class="award tier${r.medal}">
       <div class="tally">
@@ -204,17 +234,19 @@ export function debrief(flight, fuel, outcome, plane, elapsed) {
     </div>
     <div class="stats">
       <div class="category">Combat &amp; recovery</div>
-      ${row("Gun kills", flight.gunKills, r.gun)}
-      ${row("Missile kills", flight.missileKills, r.missile)}
-      ${row("Targets destroyed", r.hits + " / 18", r.objective)}
+      ${row("Gun kills", flight.gunKills, r.fatal ? undefined : r.gun)}
+      ${row("Missile kills", flight.missileKills, r.fatal ? undefined : r.missile)}
+      ${objective}
       ${r.landed || r.reward ? row(r.label, "", r.reward) : ""}
-      ${r.landed ? "" : row("Aircraft lost", "", -r.lossPenalty)}
+      ${r.landed || r.fatal ? "" : row("Aircraft lost", "", -r.lossPenalty)}
     </div>
-    ${efficiencyPanel(r, flight, fuel)}
+    ${r.fatal ? '<div class="hint">The pilot did not survive. No points awarded.</div>' : efficiencyPanel(r, flight, fuel)}
     <div class="next-goal">
-      <div class="track" aria-hidden="true"><div style="width:${(100 * r.hits) / 18}%"></div></div>
+      <div class="track" aria-hidden="true" style="--segments:${flight.positions ? 6 : 18}">
+        <div style="width:${flight.positions ? (100 * r.cleared) / 6 : (100 * r.hits) / 18}%"></div>
+      </div>
       <div class="hint${fastest ? " record new" : ""}">${fastest ? "All 18 · New " + plane + " best time!" : goal}</div>
     </div>
-    ${sessionOnly ? '<div class="hint">Records available this session only.</div>' : ""}`;
+    ${book.sessionOnly ? '<div class="hint">Records available this session only.</div>' : ""}`;
   return { html, summary };
 }
